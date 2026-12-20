@@ -162,10 +162,13 @@ namespace PingLogCheckerApp
                     );
                     Directory.CreateDirectory(profileDir);
 
+                    // --no-proxy-server: the app is served from 127.0.0.1;
+                    // a system proxy that does not bypass localhost would
+                    // refuse the connection (ERR_CONNECTION_REFUSED).
                     ProcessStartInfo psi = new ProcessStartInfo();
                     psi.FileName = browserExe;
                     psi.Arguments = string.Format(
-                        "--app=\"{0}\" --user-data-dir=\"{1}\" --window-size=1360,860 --no-first-run --no-default-browser-check",
+                        "--app=\"{0}\" --user-data-dir=\"{1}\" --window-size=1360,860 --no-first-run --no-default-browser-check --no-proxy-server",
                         url,
                         profileDir
                     );
