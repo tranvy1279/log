@@ -114,7 +114,7 @@ namespace PingLogCheckerApp
                     {
                         RequestShutdown();
                     }
-                }, null, 45000, Timeout.Infinite);
+                }, null, 180000, Timeout.Infinite);
             }
 
             ShutdownEvent.Wait();
@@ -259,6 +259,12 @@ namespace PingLogCheckerApp
                     {
                         return;
                     }
+
+                    // Any real HTTP request proves the browser reached us;
+                    // do not rely solely on the keepalive stream, which can
+                    // arrive late on first Edge profile creation and let the
+                    // startup guard kill the server (connection refused).
+                    Interlocked.Exchange(ref _everConnected, 1);
 
                     string[] parts = requestLine.Split(' ');
                     if (parts.Length < 2)
