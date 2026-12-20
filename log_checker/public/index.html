@@ -103,7 +103,10 @@ Dec 20 15:04:07 myhost sshd[123]: Accepted password for vy</pre>
                   <input type="date" id="endDate" aria-label="Đến ngày" />
                   <input type="time" id="endTime" step="1" aria-label="Đến giờ" />
                 </label>
+                <button type="button" class="btn btn-sm btn-primary btn-apply-range" id="btnApplyRange" title="Áp dụng khoảng thời gian đã chọn (Enter)">Áp dụng</button>
               </div>
+              <div class="range-available" id="rangeAvailable"></div>
+              <div class="range-warning" id="rangeWarning" role="alert" hidden></div>
             </div>
 
             <div class="filter-group presets-group">
@@ -226,9 +229,10 @@ Dec 20 15:04:07 myhost sshd[123]: Accepted password for vy</pre>
             <div class="panel-header">
               <div>
                 <h2>Biểu đồ sự kiện theo thời gian</h2>
-                <p class="panel-hint">Nhấn vào một điểm để chọn sự kiện • Kéo chuột ngang để phóng to khoảng giờ • Di chuột để xem chi tiết</p>
+                <p class="panel-hint">Nhấn vào một điểm để chọn sự kiện • Kéo chuột ngang để phóng to khoảng giờ, nút Zoom out (phím -) để thu nhỏ lại • Di chuột để xem chi tiết</p>
               </div>
               <div class="chart-actions">
+                <button type="button" class="btn btn-xs btn-secondary" id="btnZoomOut" hidden title="Zoom out: quay lại khoảng trước khi phóng to (phím -)">− Zoom out</button>
                 <button type="button" class="btn btn-xs btn-secondary" id="btnResetZoom" hidden>↺ Xem toàn bộ</button>
                 <button type="button" class="btn btn-xs btn-ghost" id="btnToggleChart">Thu gọn</button>
               </div>

@@ -83,4 +83,29 @@ test('black theme, dynamic chips, bookmarks, and find navigation', () => {
 
   // Renamed to a general log viewer; exe name stays PingLogChecker.exe.
   assert.match(html, /<h1>Log Checker<\/h1>/);
+
+});
+
+test('zoom out, range confirm button, and out-of-data warning', () => {
+  // Zoom out button + history stack + '-' shortcut.
+  assert.match(html, /id="btnZoomOut"/);
+  assert.match(appJs, /zoomHistory: \[\]/);
+  assert.match(appJs, /function pushZoomHistory\(\)/);
+  assert.match(appJs, /function zoomOut\(\)/);
+  assert.match(appJs, /btnZoomOut\.addEventListener\('click', zoomOut\)/);
+  assert.match(appJs, /ev\.key === '-'/);
+
+  // Time range applies only on confirm (Áp dụng button / Enter), not on change.
+  assert.match(html, /id="btnApplyRange"/);
+  assert.match(appJs, /function applyRangeInputs\(\)/);
+  assert.match(appJs, /btnApplyRange\.addEventListener\('click', applyRangeInputs\)/);
+  assert.doesNotMatch(appJs, /onDateTimeChange/);
+
+  // Available data range is shown; selections beyond it warn and clamp.
+  assert.match(html, /id="rangeAvailable"/);
+  assert.match(html, /id="rangeWarning"/);
+  assert.match(appJs, /Dữ liệu hiện có:/);
+  assert.match(appJs, /function validateRangeInputs\(\)/);
+  assert.match(appJs, /sớm hơn dữ liệu đầu tiên/);
+  assert.match(appJs, /muộn hơn dữ liệu cuối cùng/);
 });

@@ -19,7 +19,7 @@ Loại sự kiện: `Fatal`, `Error`, `Warning`, `Info`, `Debug` cho log thườ
 
 ## Giao diện & phím tắt
 
-Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự cố** (danh sách đợt lỗi/gián đoạn), **Chi tiết log** (bảng dòng) — mỗi tab đều có nút **← Trở về** để quay lại tab trước. Phím tắt: `1`/`2`/`3` chuyển tab, `Alt+←` trở về, `/` nhảy tới ô tìm kiếm, `Enter` xác nhận tìm kiếm, `F3`/`Shift+F3` (hoặc `Ctrl+G`) nhảy kết quả tiếp/trước, `B` bookmark sự kiện đã chọn, `Esc` bỏ chọn. Nhấn một sự cố sẽ tự chuyển sang tab Tổng quan để xem biểu đồ phóng to; tìm kiếm có nội dung sẽ tự chuyển sang tab Chi tiết log để xem kết quả.
+Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự cố** (danh sách đợt lỗi/gián đoạn), **Chi tiết log** (bảng dòng) — mỗi tab đều có nút **← Trở về** để quay lại tab trước. Phím tắt: `1`/`2`/`3` chuyển tab, `Alt+←` trở về, `/` nhảy tới ô tìm kiếm, `Enter` xác nhận tìm kiếm, `F3`/`Shift+F3` (hoặc `Ctrl+G`) nhảy kết quả tiếp/trước, `B` bookmark sự kiện đã chọn, `-` zoom out biểu đồ (quay lại khoảng trước khi phóng to), `Esc` bỏ chọn. Nhấn một sự cố sẽ tự chuyển sang tab Tổng quan để xem biểu đồ phóng to; tìm kiếm có nội dung sẽ tự chuyển sang tab Chi tiết log để xem kết quả.
 
 ## Tính năng chính
 
@@ -31,7 +31,8 @@ Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự 
 - **Lọc theo khoảng ngày & giờ chính xác tới giây**:
   - Chọn `Từ ngày / Từ giờ` và `Đến ngày / Đến giờ`
   - Chọn nhanh (`Toàn bộ`, `15 phút cuối`, `1 giờ cuối`, `6 giờ cuối`, `24 giờ cuối`) và theo từng ngày có trong log
-  - Kéo chuột ngang trực tiếp trên biểu đồ để phóng to khoảng thời gian bất kỳ
+  - Kéo chuột ngang trực tiếp trên biểu đồ để phóng to khoảng thời gian bất kỳ; nút **Zoom out** (phím `-`) thu nhỏ lại từng bước theo lịch sử phóng to, **Xem toàn bộ** về hết dữ liệu
+  - Chọn khoảng thời gian bằng ô Từ/Đến rồi bấm **Áp dụng** (hoặc Enter) mới có hiệu lực; dòng "Dữ liệu hiện có" cho biết thời gian bắt đầu/kết thúc của log, chọn vượt khoảng đó sẽ hiện cảnh báo và tự cắt về khoảng dữ liệu thật
 - **Lọc sự kiện linh hoạt**:
   - Bật/tắt từng loại sự kiện có trong file (chip tạo động: `Fatal`/`Error`/`Warning`/`Info`/`Debug`/`Reply`...) kèm số lượng theo khoảng thời gian; lọc thêm theo host/nguồn (logger, app, service)
   - Lọc theo ngưỡng độ trễ (`Từ ms – Đến ms`) để tìm các gói bị lag cao
