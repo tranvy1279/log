@@ -33,6 +33,7 @@
   function createTimelineChart(canvas, tooltipEl, options) {
     const ctx = canvas.getContext('2d');
     const onRangeSelect = (options && options.onRangeSelect) || function () {};
+    const onZoomOut = (options && options.onZoomOut) || function () {};
     const onEventSelect = (options && options.onEventSelect) || function () {};
 
     let state = {
@@ -391,11 +392,31 @@
       if (dragState.active) {
         const x1 = Math.max(plotLeft, Math.min(dragState.startX, dragState.currentX));
         const x2 = Math.min(plotLeft + plotWidth, Math.max(dragState.startX, dragState.currentX));
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+        // Drag direction decides the action: right = zoom in (blue),
+        // left = zoom out (amber, labelled with the expansion factor).
+        const dx = dragState.currentX - dragState.startX;
+        const zoomingOut = dx < 0;
+        ctx.fillStyle = zoomingOut
+          ? 'rgba(251, 191, 36, 0.16)'
+          : 'rgba(56, 189, 248, 0.16)';
         ctx.fillRect(x1, plotTop, x2 - x1, plotHeight);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.strokeStyle = zoomingOut
+          ? 'rgba(251, 191, 36, 0.9)'
+          : 'rgba(56, 189, 248, 0.85)';
         ctx.lineWidth = 1;
         ctx.strokeRect(x1 + 0.5, plotTop + 0.5, Math.max(1, x2 - x1), plotHeight - 1);
+        if (Math.abs(dx) >= 10) {
+          const factor = 1 + Math.min(Math.abs(dx), plotWidth) / Math.max(1, plotWidth);
+          ctx.font = '600 11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = zoomingOut ? '#fbbf24' : '#38bdf8';
+          ctx.fillText(
+            zoomingOut ? `Zoom out ×${factor.toFixed(2)}` : 'Zoom in',
+            Math.max(plotLeft + 40, Math.min(plotLeft + plotWidth - 40, (x1 + x2) / 2)),
+            plotTop + 4
+          );
+        }
       } else if (hoverX !== null && hoverX >= plotLeft && hoverX <= plotLeft + plotWidth) {
         ctx.save();
         ctx.setLineDash([3, 3]);
@@ -549,17 +570,24 @@
       const rect = canvas.getBoundingClientRect();
       const plotLeft = PAD.left;
       const plotWidth = rect.width - PAD.left - PAD.right;
-      const deltaPx = Math.abs(dragState.currentX - dragState.startX);
+      const deltaPx = dragState.currentX - dragState.startX;
       const xA = dragState.startX;
       const xB = dragState.currentX;
       dragState.active = false;
 
       if (deltaPx >= 10) {
-        const t1 = xToTime(Math.min(xA, xB), plotLeft, plotWidth);
-        const t2 = xToTime(Math.max(xA, xB), plotLeft, plotWidth);
+        // Drag right: zoom in to the selected range.
+        const t1 = xToTime(xA, plotLeft, plotWidth);
+        const t2 = xToTime(xB, plotLeft, plotWidth);
         if (t2 > t1) {
           onRangeSelect(Math.floor(t1), Math.ceil(t2));
         }
+      } else if (deltaPx <= -10) {
+        // Drag left: zoom out, expansion proportional to drag distance
+        // (half the plot width => span x1.5, full width => x2).
+        const factor =
+          1 + Math.min(Math.abs(deltaPx), plotWidth) / Math.max(1, plotWidth);
+        onZoomOut(factor);
       } else {
         // A click (not a drag) selects the nearest event at that time.
         const targetMs = xToTime(xA, plotLeft, plotWidth);

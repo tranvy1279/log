@@ -87,13 +87,15 @@ test('black theme, dynamic chips, bookmarks, and find navigation', () => {
 });
 
 test('zoom out, range confirm button, and out-of-data warning', () => {
-  // Zoom out button + history stack + '-' shortcut.
+  // Zoom out button + history stack; no '-' keyboard shortcut (user
+  // explicitly removed it in favour of drag-left).
   assert.match(html, /id="btnZoomOut"/);
   assert.match(appJs, /zoomHistory: \[\]/);
   assert.match(appJs, /function pushZoomHistory\(\)/);
-  assert.match(appJs, /function zoomOut\(\)/);
-  assert.match(appJs, /btnZoomOut\.addEventListener\('click', zoomOut\)/);
-  assert.match(appJs, /ev\.key === '-'/);
+  assert.match(appJs, /function zoomOut\(factor\)/);
+  assert.match(appJs, /btnZoomOut\.addEventListener\('click', \(\) => zoomOut\(\)\)/);
+  assert.doesNotMatch(appJs, /ev\.key === '-'/);
+  assert.doesNotMatch(html, /phím -/);
 
   // Time range applies only on confirm (Áp dụng button / Enter), not on change.
   assert.match(html, /id="btnApplyRange"/);
@@ -108,4 +110,74 @@ test('zoom out, range confirm button, and out-of-data warning', () => {
   assert.match(appJs, /function validateRangeInputs\(\)/);
   assert.match(appJs, /sớm hơn dữ liệu đầu tiên/);
   assert.match(appJs, /muộn hơn dữ liệu cuối cùng/);
+});
+
+test('drag right zooms in, drag left zooms out proportionally', () => {
+  // Chart reports direction: right drag selects a range, left drag
+  // reports an expansion factor based on drag distance / plot width.
+  assert.match(chartJs, /const onZoomOut =/);
+  assert.match(chartJs, /if \(deltaPx >= 10\)/);
+  assert.match(chartJs, /else if \(deltaPx <= -10\)/);
+  assert.match(chartJs, /onZoomOut\(factor\)/);
+  assert.match(chartJs, /Math\.min\(Math\.abs\(deltaPx\), plotWidth\)/);
+  // Leftward drag overlay is amber and labelled with the factor.
+  assert.match(chartJs, /251, 191, 36/);
+  assert.match(chartJs, /Zoom out ×/);
+  assert.match(html, /Kéo phải để phóng to, kéo trái để thu nhỏ/);
+
+  // App: factor zoom expands around the center and restores the exact
+  // previous history range when the expansion reaches it.
+  assert.match(appJs, /onZoomOut: \(factor\) =>/);
+  assert.match(appJs, /const targetSpan = span \* factor/);
+  assert.match(appJs, /targetSpan >= prev\.endMs - prev\.startMs/);
+});
+
+test('Grafana-style time range picker popover', () => {
+  const css = fs.readFileSync(path.join(publicDir, 'styles.css'), 'utf8');
+
+  // Compact field showing the applied range + popover panel.
+  assert.match(html, /id="btnTimeRange"/);
+  assert.match(html, /id="timeRangeLabel"/);
+  assert.match(html, /id="timeRangePopover"/);
+  assert.match(html, /Chọn nhanh/);
+  assert.match(html, /Khoảng tuyệt đối/);
+  assert.match(appJs, /function updateTimeRangeLabel\(\)/);
+  assert.match(appJs, /PRESET_LABELS/);
+  assert.match(appJs, /function openTimePicker\(\)/);
+  assert.match(appJs, /function closeTimePicker\(options\)/);
+  assert.match(appJs, /btnTimeRange\.addEventListener\('click', toggleTimePicker\)/);
+  // Outside click and Esc close the popover.
+  assert.match(appJs, /document\.addEventListener\('mousedown'/);
+  assert.match(appJs, /timePicker\.contains\(ev\.target\)/);
+  assert.match(appJs, /ev\.key === 'Escape' && !els\.timeRangePopover\.hidden/);
+
+  // Presets live inside the popover and close it on apply; day pills stay out.
+  assert.ok(html.indexOf('id="timeRangePopover"') < html.indexOf('id="timePresets"'));
+  assert.ok(html.indexOf('id="timePresets"') < html.indexOf('id="dayPillsGroup"'));
+  assert.match(appJs, /closeTimePicker\(\{ restore: false \}\)/);
+
+  // Cancel restores inputs; smart warning actions clamp / swap.
+  assert.match(html, /id="btnCancelRange"/);
+  assert.match(html, /id="btnClampRange"/);
+  assert.match(html, /Cắt về dữ liệu thật/);
+  assert.match(html, /id="btnSwapRange"/);
+  assert.match(html, /Đảo Từ\/Đến/);
+  assert.match(appJs, /btnCancelRange\.addEventListener/);
+  assert.match(appJs, /function clampRangeInputs\(\)/);
+  assert.match(appJs, /function swapRangeInputs\(\)/);
+  assert.match(appJs, /reversed: true/);
+
+  // Recent absolute ranges: remembered (max 5), persisted, reappliable.
+  assert.match(html, /id="recentRanges"/);
+  assert.match(html, /Dùng gần đây/);
+  assert.match(appJs, /logchecker\.recentRanges\.v1/);
+  assert.match(appJs, /function recordRecentRange\(startMs, endMs\)/);
+  assert.match(appJs, /function applyRecentRange\(startMs, endMs\)/);
+  assert.match(appJs, /\.slice\(0, 5\)/);
+
+  // Popover styling: absolute, above chart, narrow-width fallback.
+  assert.match(css, /\.time-popover \{/);
+  assert.match(css, /position: absolute;/);
+  assert.match(css, /z-index: 60;/);
+  assert.match(css, /@media \(max-width: 640px\)/);
 });

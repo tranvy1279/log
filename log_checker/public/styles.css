@@ -425,16 +425,143 @@ body {
   gap: 10px;
 }
 
-.datetime-inputs {
-  display: flex;
+/* Grafana-style time range picker: compact field + popover panel. */
+.time-picker {
+  position: relative;
+}
+
+.btn-time-range {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  padding: 7px 12px;
+  max-width: min(560px, calc(100vw - 64px));
+}
+
+.btn-time-range:hover {
+  border-color: var(--accent);
+}
+
+.time-range-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.time-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  width: min(640px, calc(100vw - 32px));
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+}
+
+.time-popover-grid {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 18px;
+}
+
+.time-popover-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.preset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preset-list .chip-btn {
+  text-align: left;
+}
+
+.recent-ranges-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.recent-ranges {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recent-range-btn {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-range-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.time-popover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.range-warning-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.range-warning-actions .btn {
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fbbf24;
+}
+
+@media (max-width: 640px) {
+  .time-popover {
+    width: min(420px, calc(100vw - 32px));
+  }
+
+  .time-popover-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.datetime-inputs {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
 }
 
 .dt-pair {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -454,6 +581,7 @@ body {
   font-family: var(--font-mono);
   font-size: 12.5px;
   outline: none;
+  min-width: 0;
 }
 
 .dt-arrow {

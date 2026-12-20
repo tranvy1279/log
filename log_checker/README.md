@@ -19,7 +19,7 @@ Loại sự kiện: `Fatal`, `Error`, `Warning`, `Info`, `Debug` cho log thườ
 
 ## Giao diện & phím tắt
 
-Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự cố** (danh sách đợt lỗi/gián đoạn), **Chi tiết log** (bảng dòng) — mỗi tab đều có nút **← Trở về** để quay lại tab trước. Phím tắt: `1`/`2`/`3` chuyển tab, `Alt+←` trở về, `/` nhảy tới ô tìm kiếm, `Enter` xác nhận tìm kiếm, `F3`/`Shift+F3` (hoặc `Ctrl+G`) nhảy kết quả tiếp/trước, `B` bookmark sự kiện đã chọn, `-` zoom out biểu đồ (quay lại khoảng trước khi phóng to), `Esc` bỏ chọn. Nhấn một sự cố sẽ tự chuyển sang tab Tổng quan để xem biểu đồ phóng to; tìm kiếm có nội dung sẽ tự chuyển sang tab Chi tiết log để xem kết quả.
+Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự cố** (danh sách đợt lỗi/gián đoạn), **Chi tiết log** (bảng dòng) — mỗi tab đều có nút **← Trở về** để quay lại tab trước. Phím tắt: `1`/`2`/`3` chuyển tab, `Alt+←` trở về, `/` nhảy tới ô tìm kiếm, `Enter` xác nhận tìm kiếm, `F3`/`Shift+F3` (hoặc `Ctrl+G`) nhảy kết quả tiếp/trước, `B` bookmark sự kiện đã chọn, `Esc` đóng khung chọn thời gian / bỏ chọn sự kiện. Trên biểu đồ: **kéo chuột qua phải để phóng to** khoảng đã chọn, **kéo chuột qua trái để thu nhỏ** (kéo càng xa thu nhỏ càng nhiều, vùng kéo trái hiện màu vàng kèm hệ số ×). Nhấn một sự cố sẽ tự chuyển sang tab Tổng quan để xem biểu đồ phóng to; tìm kiếm có nội dung sẽ tự chuyển sang tab Chi tiết log để xem kết quả.
 
 ## Tính năng chính
 
@@ -29,10 +29,9 @@ Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự 
   - `Request timed out.`
   - `Destination host/net unreachable`, `TTL expired in transit`, v.v.
 - **Lọc theo khoảng ngày & giờ chính xác tới giây**:
-  - Chọn `Từ ngày / Từ giờ` và `Đến ngày / Đến giờ`
-  - Chọn nhanh (`Toàn bộ`, `15 phút cuối`, `1 giờ cuối`, `6 giờ cuối`, `24 giờ cuối`) và theo từng ngày có trong log
-  - Kéo chuột ngang trực tiếp trên biểu đồ để phóng to khoảng thời gian bất kỳ; nút **Zoom out** (phím `-`) thu nhỏ lại từng bước theo lịch sử phóng to, **Xem toàn bộ** về hết dữ liệu
-  - Chọn khoảng thời gian bằng ô Từ/Đến rồi bấm **Áp dụng** (hoặc Enter) mới có hiệu lực; dòng "Dữ liệu hiện có" cho biết thời gian bắt đầu/kết thúc của log, chọn vượt khoảng đó sẽ hiện cảnh báo và tự cắt về khoảng dữ liệu thật
+  - Khung chọn thời gian kiểu Grafana: một ô gọn hiện khoảng đang xem (kèm nhãn chọn nhanh nếu đang dùng), bấm vào mở bảng chọn gồm **Chọn nhanh** (`Toàn bộ`, `15 phút cuối`, `1 giờ cuối`, `6 giờ cuối`, `24 giờ cuối` — bấm là áp dụng ngay), **Dùng gần đây** (5 khoảng tuyệt đối gần nhất, lưu trong trình duyệt) và **Khoảng tuyệt đối** (`Từ`/`Đến` chính xác tới giây). Chọn theo từng ngày có trong log vẫn ở ngoài khung
+  - Kéo chuột **qua phải** trên biểu đồ để phóng to khoảng thời gian bất kỳ, kéo **qua trái** để thu nhỏ tỉ lệ theo khoảng cách kéo (kéo nửa biểu đồ = khoảng ×1.5, kéo hết chiều ngang = ×2; thu nhỏ tới mức khoảng trước đó thì khôi phục đúng khoảng cũ). Nút **Zoom out** thu nhỏ từng bước theo lịch sử phóng to, **Xem toàn bộ** về hết dữ liệu
+  - Sửa ô Từ/Đến rồi bấm **Áp dụng** (hoặc Enter) mới có hiệu lực, **Huỷ**/bấm ra ngoài/`Esc` bỏ thay đổi chưa áp dụng. Dòng "Dữ liệu hiện có" cho biết thời gian bắt đầu/kết thúc của log; chọn vượt khoảng đó hiện cảnh báo kèm nút **Cắt về dữ liệu thật** (khi áp dụng cũng tự cắt và báo lại), chọn Từ sau Đến thì có nút **Đảo Từ/Đến**
 - **Lọc sự kiện linh hoạt**:
   - Bật/tắt từng loại sự kiện có trong file (chip tạo động: `Fatal`/`Error`/`Warning`/`Info`/`Debug`/`Reply`...) kèm số lượng theo khoảng thời gian; lọc thêm theo host/nguồn (logger, app, service)
   - Lọc theo ngưỡng độ trễ (`Từ ms – Đến ms`) để tìm các gói bị lag cao

@@ -40,6 +40,33 @@
     plain: 'Severity thuần',
   };
   const BOOKMARK_STORAGE_KEY = 'logchecker.bookmarks.v1';
+  const RECENT_RANGES_STORAGE_KEY = 'logchecker.recentRanges.v1';
+  const PRESET_LABELS = {
+    all: 'Toàn bộ',
+    '15m': '15 phút cuối',
+    '1h': '1 giờ cuối',
+    '6h': '6 giờ cuối',
+    '24h': '24 giờ cuối',
+  };
+
+  function loadRecentRanges() {
+    try {
+      const raw = window.localStorage.getItem(RECENT_RANGES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (r) =>
+            r &&
+            Number.isFinite(r.startMs) &&
+            Number.isFinite(r.endMs) &&
+            r.endMs >= r.startMs
+        )
+        .slice(0, 5);
+    } catch (_) {
+      return [];
+    }
+  }
 
   function loadBookmarks() {
     try {
@@ -148,9 +175,19 @@
     startTime: document.getElementById('startTime'),
     endDate: document.getElementById('endDate'),
     endTime: document.getElementById('endTime'),
+    timePicker: document.getElementById('timePicker'),
+    btnTimeRange: document.getElementById('btnTimeRange'),
+    timeRangeLabel: document.getElementById('timeRangeLabel'),
+    timeRangePopover: document.getElementById('timeRangePopover'),
+    recentRangesWrap: document.getElementById('recentRangesWrap'),
+    recentRanges: document.getElementById('recentRanges'),
     btnApplyRange: document.getElementById('btnApplyRange'),
+    btnCancelRange: document.getElementById('btnCancelRange'),
+    btnClampRange: document.getElementById('btnClampRange'),
+    btnSwapRange: document.getElementById('btnSwapRange'),
     rangeAvailable: document.getElementById('rangeAvailable'),
     rangeWarning: document.getElementById('rangeWarning'),
+    rangeWarningText: document.getElementById('rangeWarningText'),
     timePresets: document.getElementById('timePresets'),
     dayPillsGroup: document.getElementById('dayPillsGroup'),
     dayPills: document.getElementById('dayPills'),
@@ -231,6 +268,7 @@
     activeTab: 'overview',
     tabHistory: [],
     bookmarks: loadBookmarks(),
+    recentRanges: loadRecentRanges(),
     chartCollapsed: false,
     dragDepth: 0,
     toastTimer: null,
@@ -244,6 +282,9 @@
       setTimeRange(t1, t2, true);
       updatePresetHighlight();
       applyFiltersAndRender();
+    },
+    onZoomOut: (factor) => {
+      zoomOut(factor);
     },
     onEventSelect: (entry) => {
       selectEntry(entry, { scrollTable: true });
@@ -511,7 +552,109 @@
       clampedStart > ds.minTimestampMs + 999 || clampedEnd < ds.maxTimestampMs - 999;
     els.btnResetZoom.hidden = !isZoomed;
     els.btnZoomOut.hidden = !isZoomed;
+    updateTimeRangeLabel();
     if (syncInputs) updateRangePending();
+  }
+
+  // Grafana-style compact field: always shows the applied range, prefixed
+  // with the quick-range label while a preset is active.
+  function updateTimeRangeLabel() {
+    if (appState.rangeStartMs === null || appState.rangeEndMs === null) {
+      els.timeRangeLabel.textContent = 'Chọn khoảng thời gian';
+      return;
+    }
+    const presetLabel = PRESET_LABELS[appState.activePreset];
+    const rangeText =
+      `${formatFullDateTime(appState.rangeStartMs)} → ` +
+      formatFullDateTime(appState.rangeEndMs);
+    els.timeRangeLabel.textContent = presetLabel
+      ? `${presetLabel} • ${rangeText}`
+      : rangeText;
+    els.btnTimeRange.title = `Khoảng thời gian đang xem: ${rangeText}`;
+  }
+
+  function syncRangeInputsToApplied() {
+    if (appState.rangeStartMs === null || appState.rangeEndMs === null) return;
+    els.startDate.value = formatDateInput(appState.rangeStartMs);
+    els.startTime.value = formatTimeInput(appState.rangeStartMs);
+    els.endDate.value = formatDateInput(appState.rangeEndMs);
+    els.endTime.value = formatTimeInput(appState.rangeEndMs);
+    updateRangePending();
+  }
+
+  function openTimePicker() {
+    syncRangeInputsToApplied();
+    renderRecentRanges();
+    els.timeRangePopover.hidden = false;
+    els.btnTimeRange.setAttribute('aria-expanded', 'true');
+  }
+
+  // Closing without applying discards pending edits (Grafana behaviour):
+  // inputs are restored to the applied range.
+  function closeTimePicker(options) {
+    if (els.timeRangePopover.hidden) return;
+    els.timeRangePopover.hidden = true;
+    els.btnTimeRange.setAttribute('aria-expanded', 'false');
+    if (!options || options.restore !== false) syncRangeInputsToApplied();
+  }
+
+  function toggleTimePicker() {
+    if (els.timeRangePopover.hidden) openTimePicker();
+    else closeTimePicker();
+  }
+
+  function recordRecentRange(startMs, endMs) {
+    const rest = appState.recentRanges.filter(
+      (r) => r.startMs !== startMs || r.endMs !== endMs
+    );
+    appState.recentRanges = [{ startMs, endMs }, ...rest].slice(0, 5);
+    try {
+      window.localStorage.setItem(
+        RECENT_RANGES_STORAGE_KEY,
+        JSON.stringify(appState.recentRanges)
+      );
+    } catch (_) {
+      // localStorage may be unavailable; recent ranges stay in-memory.
+    }
+    renderRecentRanges();
+  }
+
+  function renderRecentRanges() {
+    const ranges = appState.recentRanges;
+    els.recentRangesWrap.hidden = ranges.length === 0;
+    els.recentRanges.innerHTML = '';
+    for (const r of ranges) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'recent-range-btn';
+      btn.dataset.startMs = String(r.startMs);
+      btn.dataset.endMs = String(r.endMs);
+      btn.textContent =
+        `${formatFullDateTime(r.startMs)} → ${formatFullDateTime(r.endMs)}`;
+      btn.title = btn.textContent;
+      els.recentRanges.appendChild(btn);
+    }
+  }
+
+  function applyRecentRange(startMs, endMs) {
+    const ds = appState.dataset;
+    if (!ds) return;
+    pushZoomHistory();
+    appState.activePreset = null;
+    appState.activeDay = null;
+    setTimeRange(startMs, endMs, true);
+    if (
+      appState.rangeStartMs !== startMs ||
+      appState.rangeEndMs !== endMs
+    ) {
+      showToast(
+        '⚠ Khoảng đã lưu vượt dữ liệu hiện có, đã cắt về khoảng dữ liệu thật.'
+      );
+    }
+    recordRecentRange(appState.rangeStartMs, appState.rangeEndMs);
+    updatePresetHighlight();
+    applyFiltersAndRender();
+    closeTimePicker({ restore: false });
   }
 
   // Zoom history: every zoom-in (chart drag, incident click) remembers the
@@ -525,20 +668,52 @@
     if (appState.zoomHistory.length > 50) appState.zoomHistory.shift();
   }
 
-  function zoomOut() {
+  // Zoom out. Without a factor (Zoom out button) it steps back one
+  // history level, or expands x2 when there is no history. With a factor
+  // (drag left on the chart) the span grows by that factor around the
+  // current center; if that reaches the previous history range, that
+  // range is restored exactly and popped.
+  function zoomOut(factor) {
     const ds = appState.dataset;
     if (!ds || appState.rangeStartMs === null) return;
+    const span = Math.max(1000, appState.rangeEndMs - appState.rangeStartMs);
+    const center = (appState.rangeStartMs + appState.rangeEndMs) / 2;
     appState.activePreset = null;
     appState.activeDay = null;
-    const prev = appState.zoomHistory.pop();
-    if (prev) {
-      setTimeRange(prev.startMs, prev.endMs, true);
+
+    if (typeof factor === 'number' && factor > 1) {
+      const targetSpan = span * factor;
+      const prev = appState.zoomHistory[appState.zoomHistory.length - 1];
+      if (prev && targetSpan >= prev.endMs - prev.startMs) {
+        appState.zoomHistory.pop();
+        setTimeRange(prev.startMs, prev.endMs, true);
+      } else {
+        // Expand around the center, shifting back inside the data range
+        // so the span is preserved near the edges.
+        const fullSpan = ds.maxTimestampMs - ds.minTimestampMs;
+        let start = center - targetSpan / 2;
+        let end = center + targetSpan / 2;
+        if (targetSpan >= fullSpan) {
+          start = ds.minTimestampMs;
+          end = ds.maxTimestampMs;
+        } else if (start < ds.minTimestampMs) {
+          end += ds.minTimestampMs - start;
+          start = ds.minTimestampMs;
+        } else if (end > ds.maxTimestampMs) {
+          start -= end - ds.maxTimestampMs;
+          end = ds.maxTimestampMs;
+        }
+        setTimeRange(start, end, true);
+      }
     } else {
-      // No history (range came from a preset/manual pick): expand x2
-      // around the center, clamped to the available data range.
-      const span = Math.max(1000, appState.rangeEndMs - appState.rangeStartMs);
-      const center = (appState.rangeStartMs + appState.rangeEndMs) / 2;
-      setTimeRange(center - span, center + span, true);
+      const prev = appState.zoomHistory.pop();
+      if (prev) {
+        setTimeRange(prev.startMs, prev.endMs, true);
+      } else {
+        // No history (range came from a preset/manual pick): expand x2
+        // around the center, clamped to the available data range.
+        setTimeRange(center - span, center + span, true);
+      }
     }
     if (
       appState.rangeStartMs <= ds.minTimestampMs + 999 &&
@@ -572,6 +747,7 @@
       return {
         startMs: sMs,
         endMs: eMs,
+        reversed: true,
         error: `Thời gian bắt đầu (${formatFullDateTime(sMs)}) đang sau thời gian kết thúc (${formatFullDateTime(eMs)})`,
       };
     }
@@ -589,9 +765,41 @@
     return { startMs: sMs, endMs: eMs, warnings };
   }
 
-  function showRangeWarning(text) {
+  // action: 'clamp' shows "Cắt về dữ liệu thật", 'swap' shows "Đảo Từ/Đến".
+  function showRangeWarning(text, action) {
     els.rangeWarning.hidden = !text;
-    els.rangeWarning.textContent = text ? `⚠ ${text}` : '';
+    els.rangeWarningText.textContent = text ? `⚠ ${text}` : '';
+    els.btnClampRange.hidden = action !== 'clamp';
+    els.btnSwapRange.hidden = action !== 'swap';
+  }
+
+  function clampRangeInputs() {
+    const ds = appState.dataset;
+    if (!ds) return;
+    const v = validateRangeInputs();
+    if (v.startMs === undefined || v.endMs === undefined) return;
+    let start = Math.max(v.startMs, ds.minTimestampMs);
+    let end = Math.min(v.endMs, ds.maxTimestampMs);
+    // Selection entirely outside the data: fall back to the full range.
+    if (start > end) {
+      start = ds.minTimestampMs;
+      end = ds.maxTimestampMs;
+    }
+    els.startDate.value = formatDateInput(start);
+    els.startTime.value = formatTimeInput(start);
+    els.endDate.value = formatDateInput(end);
+    els.endTime.value = formatTimeInput(end);
+    updateRangePending();
+  }
+
+  function swapRangeInputs() {
+    const startDate = els.startDate.value;
+    const startTime = els.startTime.value;
+    els.startDate.value = els.endDate.value;
+    els.startTime.value = els.endTime.value;
+    els.endDate.value = startDate;
+    els.endTime.value = startTime;
+    updateRangePending();
   }
 
   // Inputs differ from the applied range -> Áp dụng button glows, and any
@@ -610,10 +818,11 @@
       : 'Áp dụng khoảng thời gian đã chọn (Enter)';
     if (pending) {
       const v = validateRangeInputs();
-      if (v.error) showRangeWarning(v.error);
+      if (v.error) showRangeWarning(v.error, v.reversed ? 'swap' : null);
       else if (v.warnings.length > 0) {
         showRangeWarning(
-          `${v.warnings.join('. ')}. Khi áp dụng sẽ tự cắt về khoảng dữ liệu hiện có.`
+          `${v.warnings.join('. ')}. Khi áp dụng sẽ tự cắt về khoảng dữ liệu hiện có.`,
+          'clamp'
         );
       } else showRangeWarning('');
     } else {
@@ -626,27 +835,29 @@
     if (!ds) return;
     const v = validateRangeInputs();
     if (v.error) {
-      showRangeWarning(v.error);
+      showRangeWarning(v.error, v.reversed ? 'swap' : null);
       return;
     }
     pushZoomHistory();
     appState.activePreset = null;
     appState.activeDay = null;
-    // Clamp to the available data range; keep the warning visible so the
-    // user knows the selection exceeded the log's start/end.
+    // Clamp to the available data range; the popover closes on apply, so
+    // the clamp notice goes to a toast instead of the warning area.
     setTimeRange(v.startMs, v.endMs, true);
+    showRangeWarning('');
     if (v.warnings.length > 0) {
-      showRangeWarning(
-        `${v.warnings.join('. ')}. Đã cắt về khoảng dữ liệu hiện có: ${formatFullDateTime(appState.rangeStartMs)} → ${formatFullDateTime(appState.rangeEndMs)}.`
+      showToast(
+        `⚠ ${v.warnings.join('. ')}. Đã cắt về khoảng dữ liệu hiện có: ${formatFullDateTime(appState.rangeStartMs)} → ${formatFullDateTime(appState.rangeEndMs)}.`
       );
-    } else {
-      showRangeWarning('');
     }
+    recordRecentRange(appState.rangeStartMs, appState.rangeEndMs);
     updatePresetHighlight();
     applyFiltersAndRender();
+    closeTimePicker({ restore: false });
   }
 
   function updatePresetHighlight() {
+    updateTimeRangeLabel();
     const btns = els.timePresets.querySelectorAll('[data-preset]');
     btns.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === appState.activePreset);
@@ -1307,6 +1518,20 @@
       });
     });
     els.btnApplyRange.addEventListener('click', applyRangeInputs);
+    els.btnCancelRange.addEventListener('click', () => closeTimePicker());
+    els.btnClampRange.addEventListener('click', clampRangeInputs);
+    els.btnSwapRange.addEventListener('click', swapRangeInputs);
+    els.btnTimeRange.addEventListener('click', toggleTimePicker);
+    els.recentRanges.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-start-ms]');
+      if (!btn) return;
+      applyRecentRange(Number(btn.dataset.startMs), Number(btn.dataset.endMs));
+    });
+    // Click outside the picker closes it and discards pending edits.
+    document.addEventListener('mousedown', (ev) => {
+      if (els.timeRangePopover.hidden) return;
+      if (!els.timePicker.contains(ev.target)) closeTimePicker();
+    });
 
     // Time presets
     els.timePresets.addEventListener('click', (ev) => {
@@ -1332,6 +1557,7 @@
 
       updatePresetHighlight();
       applyFiltersAndRender();
+      closeTimePicker({ restore: false });
     });
 
     // Event type checkboxes & shortcuts
@@ -1398,7 +1624,7 @@
     els.btnFindPrev.addEventListener('click', () => jumpToMatch(-1));
     els.btnResetFilters.addEventListener('click', resetAllFilters);
 
-    els.btnZoomOut.addEventListener('click', zoomOut);
+    els.btnZoomOut.addEventListener('click', () => zoomOut());
 
     els.btnResetZoom.addEventListener('click', () => {
       if (!appState.dataset) return;
@@ -1477,8 +1703,8 @@
         toggleBookmarkSelected();
         return;
       }
-      if (!typing && !els.workspace.hidden && ev.key === '-') {
-        zoomOut();
+      if (ev.key === 'Escape' && !els.timeRangePopover.hidden) {
+        closeTimePicker();
         return;
       }
       if (ev.key === 'Escape' && appState.selectedEntryKey) {

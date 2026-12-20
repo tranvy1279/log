@@ -91,32 +91,57 @@ Dec 20 15:04:07 myhost sshd[123]: Accepted password for vy</pre>
           <div class="filter-row">
             <div class="filter-group time-range-group">
               <div class="field-label">Khoảng thời gian</div>
-              <div class="datetime-inputs">
-                <label class="dt-pair">
-                  <span>Từ</span>
-                  <input type="date" id="startDate" aria-label="Từ ngày" />
-                  <input type="time" id="startTime" step="1" aria-label="Từ giờ" />
-                </label>
-                <span class="dt-arrow" aria-hidden="true">→</span>
-                <label class="dt-pair">
-                  <span>Đến</span>
-                  <input type="date" id="endDate" aria-label="Đến ngày" />
-                  <input type="time" id="endTime" step="1" aria-label="Đến giờ" />
-                </label>
-                <button type="button" class="btn btn-sm btn-primary btn-apply-range" id="btnApplyRange" title="Áp dụng khoảng thời gian đã chọn (Enter)">Áp dụng</button>
-              </div>
-              <div class="range-available" id="rangeAvailable"></div>
-              <div class="range-warning" id="rangeWarning" role="alert" hidden></div>
-            </div>
-
-            <div class="filter-group presets-group">
-              <div class="field-label">Chọn nhanh</div>
-              <div class="preset-buttons" id="timePresets">
-                <button type="button" class="chip-btn active" data-preset="all">Toàn bộ</button>
-                <button type="button" class="chip-btn" data-preset="15m">15 phút cuối</button>
-                <button type="button" class="chip-btn" data-preset="1h">1 giờ cuối</button>
-                <button type="button" class="chip-btn" data-preset="6h">6 giờ cuối</button>
-                <button type="button" class="chip-btn" data-preset="24h">24 giờ cuối</button>
+              <div class="time-picker" id="timePicker">
+                <button type="button" class="btn btn-time-range" id="btnTimeRange" aria-haspopup="dialog" aria-expanded="false" title="Chọn khoảng thời gian">
+                  <span aria-hidden="true">🕐</span>
+                  <span class="time-range-label" id="timeRangeLabel">Chọn khoảng thời gian</span>
+                  <span aria-hidden="true">▾</span>
+                </button>
+                <div class="time-popover" id="timeRangePopover" role="dialog" aria-label="Chọn khoảng thời gian" hidden>
+                  <div class="time-popover-grid">
+                    <div class="time-popover-col">
+                      <div class="field-label">Chọn nhanh</div>
+                      <div class="preset-list" id="timePresets">
+                        <button type="button" class="chip-btn active" data-preset="all">Toàn bộ</button>
+                        <button type="button" class="chip-btn" data-preset="15m">15 phút cuối</button>
+                        <button type="button" class="chip-btn" data-preset="1h">1 giờ cuối</button>
+                        <button type="button" class="chip-btn" data-preset="6h">6 giờ cuối</button>
+                        <button type="button" class="chip-btn" data-preset="24h">24 giờ cuối</button>
+                      </div>
+                      <div class="recent-ranges-wrap" id="recentRangesWrap" hidden>
+                        <div class="field-label">Dùng gần đây</div>
+                        <div class="recent-ranges" id="recentRanges"></div>
+                      </div>
+                    </div>
+                    <div class="time-popover-col">
+                      <div class="field-label">Khoảng tuyệt đối</div>
+                      <div class="datetime-inputs">
+                        <label class="dt-pair">
+                          <span>Từ</span>
+                          <input type="date" id="startDate" aria-label="Từ ngày" />
+                          <input type="time" id="startTime" step="1" aria-label="Từ giờ" />
+                        </label>
+                        <label class="dt-pair">
+                          <span>Đến</span>
+                          <input type="date" id="endDate" aria-label="Đến ngày" />
+                          <input type="time" id="endTime" step="1" aria-label="Đến giờ" />
+                        </label>
+                      </div>
+                      <div class="range-available" id="rangeAvailable"></div>
+                      <div class="range-warning" id="rangeWarning" role="alert" hidden>
+                        <span id="rangeWarningText"></span>
+                        <div class="range-warning-actions">
+                          <button type="button" class="btn btn-xs" id="btnClampRange" hidden>Cắt về dữ liệu thật</button>
+                          <button type="button" class="btn btn-xs" id="btnSwapRange" hidden>Đảo Từ/Đến</button>
+                        </div>
+                      </div>
+                      <div class="time-popover-actions">
+                        <button type="button" class="btn" id="btnCancelRange">Huỷ</button>
+                        <button type="button" class="btn btn-primary btn-apply-range" id="btnApplyRange" title="Áp dụng khoảng thời gian đã chọn (Enter)">Áp dụng</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -229,10 +254,10 @@ Dec 20 15:04:07 myhost sshd[123]: Accepted password for vy</pre>
             <div class="panel-header">
               <div>
                 <h2>Biểu đồ sự kiện theo thời gian</h2>
-                <p class="panel-hint">Nhấn vào một điểm để chọn sự kiện • Kéo chuột ngang để phóng to khoảng giờ, nút Zoom out (phím -) để thu nhỏ lại • Di chuột để xem chi tiết</p>
+                <p class="panel-hint">Nhấn vào một điểm để chọn sự kiện • Kéo phải để phóng to, kéo trái để thu nhỏ • Di chuột để xem chi tiết</p>
               </div>
               <div class="chart-actions">
-                <button type="button" class="btn btn-xs btn-secondary" id="btnZoomOut" hidden title="Zoom out: quay lại khoảng trước khi phóng to (phím -)">− Zoom out</button>
+                <button type="button" class="btn btn-xs btn-secondary" id="btnZoomOut" hidden title="Zoom out: quay lại khoảng trước khi phóng to (hoặc kéo chuột qua trái trên biểu đồ)">− Zoom out</button>
                 <button type="button" class="btn btn-xs btn-secondary" id="btnResetZoom" hidden>↺ Xem toàn bộ</button>
                 <button type="button" class="btn btn-xs btn-ghost" id="btnToggleChart">Thu gọn</button>
               </div>
