@@ -119,12 +119,12 @@ Dec 20 15:04:07 myhost sshd[123]: Accepted password for vy</pre>
                         <label class="dt-pair">
                           <span>Từ</span>
                           <input type="date" id="startDate" aria-label="Từ ngày" />
-                          <input type="time" id="startTime" step="1" aria-label="Từ giờ" />
+                          <input type="text" id="startTime" class="time24-input" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="00:00:00" maxlength="8" aria-label="Từ giờ (24h)" title="Giờ 24h: HH:MM:SS" />
                         </label>
                         <label class="dt-pair">
                           <span>Đến</span>
                           <input type="date" id="endDate" aria-label="Đến ngày" />
-                          <input type="time" id="endTime" step="1" aria-label="Đến giờ" />
+                          <input type="text" id="endTime" class="time24-input" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="23:59:59" maxlength="8" aria-label="Đến giờ (24h)" title="Giờ 24h: HH:MM:SS" />
                         </label>
                       </div>
                       <div class="range-available" id="rangeAvailable"></div>

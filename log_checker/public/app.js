@@ -527,6 +527,10 @@
     const hh = rawTime[0] || 0;
     const mm = rawTime[1] || 0;
     const ss = rawTime[2] || 0;
+    // 24h clock only: reject 24:00, 13:60, AM/PM leftovers, etc.
+    if (rawTime.some(Number.isNaN) || hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) {
+      return null;
+    }
     const ms = isEnd ? 999 : 0;
 
     return new Date(dateParts[0], dateParts[1] - 1, dateParts[2], hh, mm, ss, ms).getTime();
@@ -733,6 +737,29 @@
     return `${dd}/${mo}/${d.getFullYear()} ${formatClock(ms)}`;
   }
 
+  // 24h time input: typing digits auto-inserts ':' (093015 -> 09:30:15).
+  // Native <input type=time> follows browser locale and may show 12h AM/PM,
+  // so the picker uses plain text inputs forced to 24h HH:MM:SS.
+  function formatTime24Input(input) {
+    const digits = input.value.replace(/\D/g, '').slice(0, 6);
+    const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 6)].filter(
+      (part) => part.length > 0
+    );
+    input.value = parts.join(':');
+  }
+
+  function normalizeTime24Input(input, isEnd) {
+    const digits = input.value.replace(/\D/g, '');
+    if (digits.length === 0) {
+      input.value = isEnd ? '23:59:59' : '00:00:00';
+      return;
+    }
+    const padded = (digits + '000000').slice(0, 6);
+    const clamp = (value, max) => String(Math.min(max, Number(value))).padStart(2, '0');
+    input.value =
+      `${clamp(padded.slice(0, 2), 23)}:${clamp(padded.slice(2, 4), 59)}:${clamp(padded.slice(4, 6), 59)}`;
+  }
+
   // Validate the pending time-range inputs against the data actually
   // present in the loaded log. Returns {startMs, endMs, error, warnings}.
   function validateRangeInputs() {
@@ -741,7 +768,7 @@
     const sMs = parseDateTimeInputs(els.startDate.value, els.startTime.value, false);
     const eMs = parseDateTimeInputs(els.endDate.value, els.endTime.value, true);
     if (sMs === null || eMs === null) {
-      return { error: 'Chưa chọn đủ ngày bắt đầu và ngày kết thúc' };
+      return { error: 'Chưa chọn đủ ngày, hoặc giờ không hợp lệ (định dạng 24h HH:MM:SS, giờ 00–23)' };
     }
     if (sMs > eMs) {
       return {
@@ -1507,6 +1534,12 @@
     // Date & Time inputs apply only on confirm: the "Áp dụng" button or
     // Enter in any of the four inputs. Editing shows pending state and
     // warns immediately if the selection exceeds the available data.
+    [els.startTime, els.endTime].forEach((input) => {
+      input.addEventListener('input', () => formatTime24Input(input));
+      input.addEventListener('blur', () =>
+        normalizeTime24Input(input, input === els.endTime)
+      );
+    });
     [els.startDate, els.startTime, els.endDate, els.endTime].forEach((input) => {
       input.addEventListener('input', updateRangePending);
       input.addEventListener('change', updateRangePending);

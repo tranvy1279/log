@@ -181,3 +181,13 @@ test('Grafana-style time range picker popover', () => {
   assert.match(css, /z-index: 60;/);
   assert.match(css, /@media \(max-width: 640px\)/);
 });
+
+test('time inputs are forced 24h, no native 12h AM/PM picker', () => {
+  assert.doesNotMatch(html, /type="time"/);
+  assert.match(html, /id="startTime" class="time24-input"/);
+  assert.match(html, /id="endTime" class="time24-input"/);
+  assert.match(html, /placeholder="00:00:00"/);
+  assert.match(appJs, /function formatTime24Input\(input\)/);
+  assert.match(appJs, /function normalizeTime24Input\(input, isEnd\)/);
+  assert.match(appJs, /hh > 23/);
+});

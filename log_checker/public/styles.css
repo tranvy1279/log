@@ -588,6 +588,11 @@ body {
   color: var(--text-dim);
 }
 
+.time24-input {
+  width: 76px;
+  text-align: center;
+}
+
 .btn-apply-range.pending {
   box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 3px var(--accent);
 }
