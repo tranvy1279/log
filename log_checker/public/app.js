@@ -1,0 +1,1000 @@
+(function () {
+  'use strict';
+
+  const { parseText, createStreamParser, mergeParsedDatasets } = window.LogParser;
+  const { filterEntries, computeStats, detectIncidents, exportToTxt, exportToCsv } =
+    window.LogAnalytics;
+  const { createTimelineChart } = window.PingChart;
+
+  const ROW_HEIGHT = 34;
+  const OVERSCAN = 12;
+  const CHUNK_BYTES = 2 * 1024 * 1024;
+
+  const EVENT_LABELS = {
+    reply: 'Reply',
+    general_failure: 'General failure',
+    timeout: 'Timed out',
+    unreachable: 'Unreachable',
+    other: 'Khác',
+  };
+
+  const SAMPLE_LOG = [
+    '18-Dec-26 14:51:46.77 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
+    '18-Dec-26 14:51:47.85 - Reply from 192.168.1.1: bytes=32 time=6ms TTL=64',
+    '18-Dec-26 14:51:48.95 - Reply from 192.168.1.1: bytes=32 time=7ms TTL=64',
+    '18-Dec-26 14:51:50.07 - Reply from 192.168.1.1: bytes=32 time=8ms TTL=64',
+    '18-Dec-26 14:51:51.20 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
+    '18-Dec-26 14:51:52.32 - Reply from 192.168.1.1: bytes=32 time=8ms TTL=64',
+    '18-Dec-26 14:51:53.44 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
+    '18-Dec-26 14:51:54.57 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
+    '18-Dec-26 14:51:55.72 - Reply from 192.168.1.1: bytes=32 time=9ms TTL=64',
+    '18-Dec-26 14:53:50.01 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
+    '18-Dec-26 14:53:51.12 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
+    '18-Dec-26 14:53:52.21 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
+    '18-Dec-26 14:53:53.29 - Reply from 192.168.1.1: bytes=32 time=6ms TTL=64',
+    '18-Dec-26 14:53:54.39 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
+    '18-Dec-26 14:53:55.45 - Reply from 192.168.1.1: bytes=32 time=2ms TTL=64',
+    '18-Dec-26 14:53:56.56 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
+    '18-Dec-26 14:53:57.64 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
+    '18-Dec-26 14:53:58.76 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
+    '18-Dec-26 14:53:59.92 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
+    '18-Dec-26 14:54:01.17 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
+    '18-Dec-26 14:54:02.31 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
+    '18-Dec-26 14:54:03.44 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
+    '18-Dec-26 14:54:04.53 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
+    '18-Dec-26 14:54:05.63 - Reply from 192.168.1.1: bytes=32 time=7ms TTL=64',
+    '18-Dec-26 14:54:06.70 - General failure.',
+    '18-Dec-26 14:54:07.89 - General failure.',
+    '18-Dec-26 14:54:09.05 - General failure.',
+    '18-Dec-26 14:54:10.16 - General failure.',
+    '18-Dec-26 14:54:11.37 - General failure.',
+    '18-Dec-26 14:54:12.53 - General failure.',
+    '18-Dec-26 14:54:13.70 - General failure.',
+    '18-Dec-26 14:54:15.13 - General failure.',
+    '18-Dec-26 14:54:16.30 - General failure.',
+    '18-Dec-26 14:54:17.43 - General failure.',
+    '18-Dec-26 14:54:18.64 - General failure.',
+    '18-Dec-26 14:54:19.81 - General failure.',
+    '18-Dec-26 14:54:20.94 - General failure.',
+    '18-Dec-26 14:54:22.15 - General failure.',
+    '18-Dec-26 14:54:23.28 - General failure.',
+    '18-Dec-26 14:54:24.35 - General failure.',
+    '18-Dec-26 14:54:25.44 - General failure.',
+    '18-Dec-26 14:54:26.53 - General failure.',
+    '18-Dec-26 14:54:27.64 - General failure.',
+    '18-Dec-26 14:54:28.84 - General failure.',
+    '18-Dec-26 14:54:30.05 - General failure.',
+    '18-Dec-26 14:54:31.20 - General failure.',
+    '18-Dec-26 14:54:32.41 - General failure.',
+    '18-Dec-26 14:54:33.59 - General failure.',
+    '18-Dec-26 14:54:34.78 - General failure.',
+    '18-Dec-26 14:54:35.95 - General failure.',
+    '18-Dec-26 14:54:37.17 - General failure.',
+    '18-Dec-26 14:54:38.33 - General failure.',
+    '18-Dec-26 14:54:39.50 - Request timed out.',
+    '18-Dec-26 14:54:42.31 - Request timed out.',
+    '18-Dec-26 14:54:45.30 - Request timed out.',
+    '18-Dec-26 14:54:48.34 - Request timed out.',
+    '18-Dec-26 14:54:51.30 - Request timed out.',
+    '18-Dec-26 14:54:54.27 - Request timed out.',
+  ].join('\r\n');
+
+  const els = {
+    fileInput: document.getElementById('fileInput'),
+    btnPickFile: document.getElementById('btnPickFile'),
+    btnDropPick: document.getElementById('btnDropPick'),
+    btnLoadSample: document.getElementById('btnLoadSample'),
+    btnReloadFile: document.getElementById('btnReloadFile'),
+    btnExportTxt: document.getElementById('btnExportTxt'),
+    btnExportCsv: document.getElementById('btnExportCsv'),
+
+    fileMeta: document.getElementById('fileMeta'),
+    fileNameLabel: document.getElementById('fileNameLabel'),
+    fileRangeLabel: document.getElementById('fileRangeLabel'),
+    unparsedBadge: document.getElementById('unparsedBadge'),
+
+    parseProgressWrap: document.getElementById('parseProgressWrap'),
+    parseProgressFill: document.getElementById('parseProgressFill'),
+    parseProgressText: document.getElementById('parseProgressText'),
+
+    emptyState: document.getElementById('emptyState'),
+    dropzoneCard: document.getElementById('dropzoneCard'),
+    workspace: document.getElementById('workspace'),
+    dragOverlay: document.getElementById('dragOverlay'),
+    toast: document.getElementById('toast'),
+
+    startDate: document.getElementById('startDate'),
+    startTime: document.getElementById('startTime'),
+    endDate: document.getElementById('endDate'),
+    endTime: document.getElementById('endTime'),
+    timePresets: document.getElementById('timePresets'),
+    dayPillsGroup: document.getElementById('dayPillsGroup'),
+    dayPills: document.getElementById('dayPills'),
+
+    eventTypeChips: document.getElementById('eventTypeChips'),
+    btnTypeAll: document.getElementById('btnTypeAll'),
+    btnTypeErrors: document.getElementById('btnTypeErrors'),
+    btnTypeReply: document.getElementById('btnTypeReply'),
+    chipOther: document.getElementById('chipOther'),
+    countReply: document.getElementById('countReply'),
+    countGeneralFailure: document.getElementById('countGeneralFailure'),
+    countTimeout: document.getElementById('countTimeout'),
+    countUnreachable: document.getElementById('countUnreachable'),
+    countOther: document.getElementById('countOther'),
+
+    minLatency: document.getElementById('minLatency'),
+    maxLatency: document.getElementById('maxLatency'),
+    hostFilter: document.getElementById('hostFilter'),
+    searchInput: document.getElementById('searchInput'),
+    onlyTransitions: document.getElementById('onlyTransitions'),
+    btnResetFilters: document.getElementById('btnResetFilters'),
+
+    kpiTotal: document.getElementById('kpiTotal'),
+    kpiDuration: document.getElementById('kpiDuration'),
+    kpiReply: document.getElementById('kpiReply'),
+    kpiAvailability: document.getElementById('kpiAvailability'),
+    kpiErrors: document.getElementById('kpiErrors'),
+    kpiErrorBreakdown: document.getElementById('kpiErrorBreakdown'),
+    kpiLatencyAvg: document.getElementById('kpiLatencyAvg'),
+    kpiLatencyMinMax: document.getElementById('kpiLatencyMinMax'),
+    kpiJitter: document.getElementById('kpiJitter'),
+    kpiIncidentsCount: document.getElementById('kpiIncidentsCount'),
+
+    timelineCanvas: document.getElementById('timelineCanvas'),
+    chartTooltip: document.getElementById('chartTooltip'),
+    chartBody: document.getElementById('chartBody'),
+    btnResetZoom: document.getElementById('btnResetZoom'),
+    btnToggleChart: document.getElementById('btnToggleChart'),
+
+    incidentsSummary: document.getElementById('incidentsSummary'),
+    incidentsList: document.getElementById('incidentsList'),
+
+    matchCountBadge: document.getElementById('matchCountBadge'),
+    logViewport: document.getElementById('logViewport'),
+    virtualSpacer: document.getElementById('virtualSpacer'),
+    virtualRows: document.getElementById('virtualRows'),
+    tableEmptyMsg: document.getElementById('tableEmptyMsg'),
+    btnScrollTop: document.getElementById('btnScrollTop'),
+    btnScrollBottom: document.getElementById('btnScrollBottom'),
+  };
+
+  let appState = {
+    sourceNames: [],
+    serverInitialMode: false,
+    dataset: null,
+    rangeStartMs: null,
+    rangeEndMs: null,
+    activePreset: 'all',
+    activeDay: null,
+    gapThresholdMs: 10000,
+    gapByLineKey: new Map(),
+    filteredEntries: [],
+    timeSlice: [],
+    chartCollapsed: false,
+    dragDepth: 0,
+    toastTimer: null,
+  };
+
+  const chart = createTimelineChart(els.timelineCanvas, els.chartTooltip, {
+    onRangeSelect: (t1, t2) => {
+      appState.activePreset = null;
+      appState.activeDay = null;
+      setTimeRange(t1, t2, true);
+      updatePresetHighlight();
+      applyFiltersAndRender();
+    },
+  });
+
+  function showToast(msg) {
+    els.toast.textContent = msg;
+    els.toast.hidden = false;
+    clearTimeout(appState.toastTimer);
+    appState.toastTimer = setTimeout(() => {
+      els.toast.hidden = true;
+    }, 2400);
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatNumber(n) {
+    return Number(n).toLocaleString('vi-VN');
+  }
+
+  function formatDuration(ms) {
+    if (ms === null || ms === undefined || ms < 0) return '—';
+    const totalSec = ms / 1000;
+    if (totalSec < 1) return `${Math.round(ms)} ms`;
+    if (totalSec < 60) return `${totalSec.toFixed(1)} giây`;
+    const mins = Math.floor(totalSec / 60);
+    const secs = Math.round(totalSec % 60);
+    if (mins < 60) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    if (hours < 24) return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+  }
+
+  function formatClock(ms) {
+    const d = new Date(ms);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function formatShortDate(ms) {
+    const d = new Date(ms);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    return `${dd}/${mo}/${yy}`;
+  }
+
+  function formatDateInput(ms) {
+    const d = new Date(ms);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function formatTimeInput(ms) {
+    return formatClock(ms);
+  }
+
+  function parseDateTimeInputs(dateStr, timeStr, isEnd) {
+    if (!dateStr) return null;
+    const dateParts = dateStr.split('-').map(Number);
+    if (dateParts.length !== 3 || dateParts.some(Number.isNaN)) return null;
+
+    const fallbackTime = isEnd ? '23:59:59' : '00:00:00';
+    const rawTime = (timeStr || fallbackTime).split(':').map(Number);
+    const hh = rawTime[0] || 0;
+    const mm = rawTime[1] || 0;
+    const ss = rawTime[2] || 0;
+    const ms = isEnd ? 999 : 0;
+
+    return new Date(dateParts[0], dateParts[1] - 1, dateParts[2], hh, mm, ss, ms).getTime();
+  }
+
+  function setTimeRange(startMs, endMs, syncInputs) {
+    const ds = appState.dataset;
+    if (!ds || ds.parsedCount === 0) return;
+
+    const clampedStart = Math.max(ds.minTimestampMs, Math.min(ds.maxTimestampMs, startMs));
+    const clampedEnd = Math.max(clampedStart, Math.min(ds.maxTimestampMs, endMs));
+    appState.rangeStartMs = clampedStart;
+    appState.rangeEndMs = clampedEnd;
+
+    if (syncInputs) {
+      els.startDate.value = formatDateInput(clampedStart);
+      els.startTime.value = formatTimeInput(clampedStart);
+      els.endDate.value = formatDateInput(clampedEnd);
+      els.endTime.value = formatTimeInput(clampedEnd);
+    }
+
+    const isZoomed =
+      clampedStart > ds.minTimestampMs + 999 || clampedEnd < ds.maxTimestampMs - 999;
+    els.btnResetZoom.hidden = !isZoomed;
+  }
+
+  function updatePresetHighlight() {
+    const btns = els.timePresets.querySelectorAll('[data-preset]');
+    btns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.preset === appState.activePreset);
+    });
+    const dayBtns = els.dayPills.querySelectorAll('[data-day]');
+    dayBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.day === appState.activeDay);
+    });
+  }
+
+  function getSelectedEventTypes() {
+    const set = new Set();
+    const checkboxes = els.eventTypeChips.querySelectorAll('input[type="checkbox"]');
+    checkboxes.forEach((cb) => {
+      if (cb.checked) set.add(cb.value);
+    });
+    return set;
+  }
+
+  function setSelectedEventTypes(enabledList) {
+    const enabled = new Set(enabledList);
+    const checkboxes = els.eventTypeChips.querySelectorAll('input[type="checkbox"]');
+    checkboxes.forEach((cb) => {
+      cb.checked = enabled.has(cb.value);
+    });
+  }
+
+  function buildDayPills(days) {
+    els.dayPills.innerHTML = '';
+    if (!days || days.length <= 1) {
+      els.dayPillsGroup.hidden = true;
+      return;
+    }
+    els.dayPillsGroup.hidden = false;
+    const displayDays = days.slice(0, 14);
+    for (const dayKey of displayDays) {
+      const [yyyy, mm, dd] = dayKey.split('-');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip-btn';
+      btn.dataset.day = dayKey;
+      btn.textContent = `${dd}/${mm}/${yyyy.slice(2)}`;
+      btn.addEventListener('click', () => {
+        const [y, m, d] = dayKey.split('-').map(Number);
+        const dayStart = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+        const dayEnd = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+        appState.activePreset = null;
+        appState.activeDay = dayKey;
+        setTimeRange(dayStart, dayEnd, true);
+        updatePresetHighlight();
+        applyFiltersAndRender();
+      });
+      els.dayPills.appendChild(btn);
+    }
+  }
+
+  function populateHosts(hosts) {
+    els.hostFilter.innerHTML = '<option value="all">Tất cả IP</option>';
+    if (!hosts || hosts.length <= 1) {
+      els.hostFilter.hidden = true;
+      els.hostFilter.value = 'all';
+      return;
+    }
+    for (const h of hosts) {
+      const opt = document.createElement('option');
+      opt.value = h;
+      opt.textContent = h;
+      els.hostFilter.appendChild(opt);
+    }
+    els.hostFilter.hidden = false;
+  }
+
+  function loadDataset(dataset, sourceNames, isServerInitial) {
+    appState.dataset = dataset;
+    appState.sourceNames = sourceNames;
+    appState.serverInitialMode = Boolean(isServerInitial);
+
+    if (!dataset || dataset.parsedCount === 0) {
+      showToast('Không tìm thấy dòng log hợp lệ theo định dạng.');
+      return;
+    }
+
+    const fullStats = computeStats(dataset.entries);
+    const fullIncidents = detectIncidents(dataset.entries, {
+      gapThresholdMs: Math.max(10000, Math.max(1000, fullStats.medianIntervalMs) * 5),
+    });
+    appState.gapThresholdMs = fullIncidents.gapThresholdMs;
+    appState.gapByLineKey = new Map();
+    for (const g of fullIncidents.gaps) {
+      appState.gapByLineKey.set(`${g.endLineNo}:${g.endMs}`, g.durationMs);
+    }
+
+    els.emptyState.hidden = true;
+    els.workspace.hidden = false;
+    els.fileMeta.hidden = false;
+    els.btnReloadFile.hidden = !appState.serverInitialMode;
+
+    els.fileNameLabel.textContent = sourceNames.join(', ');
+    els.fileRangeLabel.textContent = `${formatNumber(dataset.parsedCount)} dòng • ${formatShortDate(
+      dataset.minTimestampMs
+    )} ${formatClock(dataset.minTimestampMs)} → ${formatShortDate(
+      dataset.maxTimestampMs
+    )} ${formatClock(dataset.maxTimestampMs)}`;
+
+    if (dataset.unparsedCount > 0) {
+      els.unparsedBadge.hidden = false;
+      els.unparsedBadge.textContent = `${formatNumber(dataset.unparsedCount)} dòng không khớp định dạng`;
+      els.unparsedBadge.title = dataset.unparsedSamples
+        .map((s) => `Dòng ${s.lineNo}: ${s.text}`)
+        .join('\n');
+    } else {
+      els.unparsedBadge.hidden = true;
+    }
+
+    els.startDate.min = formatDateInput(dataset.minTimestampMs);
+    els.startDate.max = formatDateInput(dataset.maxTimestampMs);
+    els.endDate.min = formatDateInput(dataset.minTimestampMs);
+    els.endDate.max = formatDateInput(dataset.maxTimestampMs);
+
+    buildDayPills(dataset.days);
+    populateHosts(dataset.hosts);
+
+    const hasOther = dataset.entries.some((e) => e.type === 'other');
+    els.chipOther.hidden = !hasOther;
+
+    resetAllFilters();
+  }
+
+  function resetAllFilters() {
+    const ds = appState.dataset;
+    if (!ds) return;
+    appState.activePreset = 'all';
+    appState.activeDay = null;
+    setTimeRange(ds.minTimestampMs, ds.maxTimestampMs, true);
+    setSelectedEventTypes(['reply', 'general_failure', 'timeout', 'unreachable', 'other']);
+    els.minLatency.value = '';
+    els.maxLatency.value = '';
+    els.hostFilter.value = 'all';
+    els.searchInput.value = '';
+    els.onlyTransitions.checked = false;
+    updatePresetHighlight();
+    applyFiltersAndRender();
+  }
+
+  function applyFiltersAndRender() {
+    const ds = appState.dataset;
+    if (!ds) return;
+
+    const activeTypes = getSelectedEventTypes();
+    const result = filterEntries(ds.entries, {
+      startMs: appState.rangeStartMs,
+      endMs: appState.rangeEndMs,
+      types: activeTypes,
+      minLatencyMs: els.minLatency.value,
+      maxLatencyMs: els.maxLatency.value,
+      host: els.hostFilter.value,
+      search: els.searchInput.value,
+      onlyTransitions: els.onlyTransitions.checked,
+      gapThresholdMs: appState.gapThresholdMs,
+    });
+
+    appState.timeSlice = result.timeSlice;
+    appState.filteredEntries = result.entries;
+
+    // Update type count badges
+    const twc = result.timeWindowCounts;
+    els.countReply.textContent = formatNumber(twc.reply);
+    els.countGeneralFailure.textContent = formatNumber(twc.general_failure);
+    els.countTimeout.textContent = formatNumber(twc.timeout);
+    els.countUnreachable.textContent = formatNumber(twc.unreachable);
+    els.countOther.textContent = formatNumber(twc.other);
+
+    // Compute stats & incidents over the selected time window
+    const stats = computeStats(result.timeSlice);
+    const incidents = detectIncidents(result.timeSlice, {
+      gapThresholdMs: appState.gapThresholdMs,
+    });
+
+    renderKpis(stats, incidents);
+    renderIncidents(incidents);
+
+    if (!appState.chartCollapsed) {
+      chart.setData({
+        entries: result.timeSlice,
+        gaps: incidents.gaps,
+        gapThresholdMs: appState.gapThresholdMs,
+        activeTypes,
+        rangeStartMs: appState.rangeStartMs,
+        rangeEndMs: appState.rangeEndMs,
+      });
+    }
+
+    renderTableHeaderMeta();
+    els.logViewport.scrollTop = 0;
+    renderVirtualRows();
+  }
+
+  function renderKpis(stats, incidents) {
+    const c = stats.counts;
+    els.kpiTotal.textContent = formatNumber(c.total);
+    els.kpiDuration.textContent = `Thời lượng: ${formatDuration(stats.durationMs)}`;
+
+    els.kpiReply.textContent = formatNumber(c.reply);
+    els.kpiAvailability.textContent =
+      stats.availabilityPct !== null
+        ? `Ổn định ${stats.availabilityPct.toFixed(1)}%`
+        : '—';
+
+    els.kpiErrors.textContent = formatNumber(c.errorTotal);
+    const lossText =
+      stats.lossPct !== null ? `Mất gói ${stats.lossPct.toFixed(1)}%` : '—';
+    const breakdownParts = [];
+    if (c.general_failure > 0) breakdownParts.push(`${c.general_failure} Gen. fail`);
+    if (c.timeout > 0) breakdownParts.push(`${c.timeout} Timed out`);
+    if (c.unreachable > 0) breakdownParts.push(`${c.unreachable} Unreach`);
+    els.kpiErrorBreakdown.textContent =
+      breakdownParts.length > 0 ? `${lossText} (${breakdownParts.join(', ')})` : lossText;
+
+    if (stats.avgLatencyMs !== null) {
+      const p95 = stats.p95LatencyMs !== null ? `${stats.p95LatencyMs.toFixed(1)}` : '—';
+      els.kpiLatencyAvg.textContent = `${stats.avgLatencyMs.toFixed(1)} / ${p95} ms`;
+      const minText = stats.subMsCount > 0 && stats.minLatencyMs === 0 ? '<1' : stats.minLatencyMs;
+      els.kpiLatencyMinMax.textContent = `Min ${minText} ms • Max ${stats.maxLatencyMs} ms`;
+    } else {
+      els.kpiLatencyAvg.textContent = '—';
+      els.kpiLatencyMinMax.textContent = 'Không có gói Reply';
+    }
+
+    els.kpiJitter.textContent =
+      stats.jitterMs !== null ? `${stats.jitterMs.toFixed(2)} ms` : '—';
+    els.kpiIncidentsCount.textContent = `${incidents.outages.length} đợt mất kết nối • ${incidents.gaps.length} gián đoạn log`;
+  }
+
+  function renderIncidents(incidents) {
+    const list = els.incidentsList;
+    list.innerHTML = '';
+
+    if (incidents.incidents.length === 0) {
+      els.incidentsSummary.textContent = 'Không phát hiện mất kết nối hoặc gián đoạn log';
+      list.innerHTML =
+        '<div class="incidents-empty">Kết nối ổn định trong khoảng thời gian đã chọn.</div>';
+      return;
+    }
+
+    els.incidentsSummary.textContent = `${incidents.outages.length} đợt lỗi, ${incidents.gaps.length} khoảng gián đoạn • Nhấn để phóng to`;
+
+    for (const inc of incidents.incidents) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `incident-item ${inc.kind}`;
+
+      if (inc.kind === 'outage') {
+        const durLabel = inc.count === 1 ? '1 sự kiện' : formatDuration(inc.durationMs);
+        const tags = [];
+        if (inc.breakdown.general_failure > 0) {
+          tags.push(`<span class="inc-tag failure">${inc.breakdown.general_failure}× General failure</span>`);
+        }
+        if (inc.breakdown.timeout > 0) {
+          tags.push(`<span class="inc-tag timeout">${inc.breakdown.timeout}× Timed out</span>`);
+        }
+        if (inc.breakdown.unreachable > 0) {
+          tags.push(`<span class="inc-tag unreachable">${inc.breakdown.unreachable}× Unreachable</span>`);
+        }
+        btn.innerHTML = `
+          <div class="incident-top">
+            <span class="incident-title">Đợt mất kết nối (#${inc.startLineNo}–#${inc.endLineNo})</span>
+            <span class="incident-dur">${escapeHtml(durLabel)}</span>
+          </div>
+          <div class="incident-meta">${formatClock(inc.startMs)} → ${formatClock(inc.endMs)}</div>
+          <div class="incident-tags">${tags.join('')}</div>
+        `;
+      } else {
+        btn.innerHTML = `
+          <div class="incident-top">
+            <span class="incident-title">Gián đoạn ghi log (#${inc.startLineNo}→#${inc.endLineNo})</span>
+            <span class="incident-dur">${escapeHtml(formatDuration(inc.durationMs))}</span>
+          </div>
+          <div class="incident-meta">${formatClock(inc.startMs)} → ${formatClock(inc.endMs)}</div>
+        `;
+      }
+
+      btn.addEventListener('click', () => {
+        const padMs = 10000;
+        appState.activePreset = null;
+        appState.activeDay = null;
+        setTimeRange(inc.startMs - padMs, inc.endMs + padMs, true);
+        updatePresetHighlight();
+        applyFiltersAndRender();
+      });
+
+      list.appendChild(btn);
+    }
+  }
+
+  function renderTableHeaderMeta() {
+    const filteredCount = appState.filteredEntries.length;
+    const sliceCount = appState.timeSlice.length;
+    els.matchCountBadge.textContent = `${formatNumber(filteredCount)} / ${formatNumber(sliceCount)} dòng`;
+    const canExport = filteredCount > 0;
+    els.btnExportTxt.disabled = !canExport;
+    els.btnExportCsv.disabled = !canExport;
+    els.tableEmptyMsg.hidden = filteredCount > 0;
+  }
+
+  function highlightSearchText(text, query) {
+    const escaped = escapeHtml(text);
+    const q = (query || '').trim();
+    if (!q || q.startsWith('/')) return escaped;
+    const safePattern = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    try {
+      const re = new RegExp(`(${safePattern})`, 'gi');
+      return escaped.replace(re, '<mark>$1</mark>');
+    } catch (_) {
+      return escaped;
+    }
+  }
+
+  function renderVirtualRows() {
+    const entries = appState.filteredEntries;
+    const total = entries.length;
+    els.virtualSpacer.style.height = `${total * ROW_HEIGHT}px`;
+
+    if (total === 0) {
+      els.virtualRows.innerHTML = '';
+      return;
+    }
+
+    const scrollTop = els.logViewport.scrollTop;
+    const viewportHeight = els.logViewport.clientHeight || 460;
+    const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+    const visibleCount = Math.ceil(viewportHeight / ROW_HEIGHT) + OVERSCAN * 2;
+    const endIdx = Math.min(total, startIdx + visibleCount);
+
+    els.virtualRows.style.transform = `translateY(${startIdx * ROW_HEIGHT}px)`;
+
+    const searchQ = els.searchInput.value;
+    const parts = [];
+
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const e = entries[i];
+      const isErr = e.type !== 'reply' && e.type !== 'other';
+      const gapDur = appState.gapByLineKey.get(`${e.lineNo}:${e.timestampMs}`);
+      const rowClasses = ['log-row'];
+      if (isErr) rowClasses.push('row-error');
+      if (gapDur) rowClasses.push('row-gap-after');
+
+      let latHtml = '<span style="color:var(--text-dim)">—</span>';
+      if (e.type === 'reply' && e.latencyMs !== null) {
+        const cls = e.latencyMs >= 80 ? 'slow' : e.latencyMs >= 25 ? 'medium' : 'fast';
+        const display = e.isSubMs ? '&lt;1 ms' : `${e.latencyMs} ms`;
+        const barW = Math.max(4, Math.min(46, Math.round((e.latencyMs / 60) * 46)));
+        latHtml = `<span class="lat-val ${cls}">${display}</span><span class="lat-bar ${cls}" style="width:${barW}px"></span>`;
+      }
+
+      const metaParts = [];
+      if (e.bytes !== null) metaParts.push(`${e.bytes}B`);
+      if (e.ttl !== null) metaParts.push(`TTL ${e.ttl}`);
+      const metaHtml = metaParts.length > 0 ? metaParts.join(' / ') : '—';
+
+      const gapBadge = gapDur
+        ? `<span class="gap-pill" title="Gián đoạn ghi log trước dòng này">+${escapeHtml(
+            formatDuration(gapDur)
+          )}</span>`
+        : '';
+
+      parts.push(`
+        <div class="${rowClasses.join(' ')}" data-idx="${i}" title="Nhấn để sao chép dòng log gốc">
+          <div class="col-line">#${e.lineNo}</div>
+          <div class="col-time"><span>${escapeHtml(e.rawTimestamp)}</span>${gapBadge}</div>
+          <div class="col-event"><span class="ev-badge ${e.type}">${escapeHtml(
+            EVENT_LABELS[e.type] || e.type
+          )}</span></div>
+          <div class="col-host">${escapeHtml(e.host || '—')}</div>
+          <div class="col-latency">${latHtml}</div>
+          <div class="col-meta">${escapeHtml(metaHtml)}</div>
+          <div class="col-raw">${highlightSearchText(e.message, searchQ)}</div>
+        </div>
+      `);
+    }
+
+    els.virtualRows.innerHTML = parts.join('');
+  }
+
+  async function parseSingleFileStreaming(file, fileIndex, totalFiles) {
+    const parser = createStreamParser({ fileName: file.name });
+    const decoder = new TextDecoder('utf-8');
+    const size = file.size;
+    let offset = 0;
+
+    while (offset < size) {
+      const end = Math.min(size, offset + CHUNK_BYTES);
+      const buf = await file.slice(offset, end).arrayBuffer();
+      const chunkText = decoder.decode(buf, { stream: end < size });
+      parser.pushChunk(chunkText);
+      offset = end;
+
+      const filePct = (offset / Math.max(1, size) + fileIndex) / totalFiles;
+      els.parseProgressFill.style.width = `${Math.round(filePct * 100)}%`;
+      els.parseProgressText.textContent = `Đang đọc ${file.name} (${Math.round(filePct * 100)}%)...`;
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const tail = decoder.decode();
+    if (tail) parser.pushChunk(tail);
+    return parser.finish();
+  }
+
+  async function handleFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && f.size >= 0);
+    if (files.length === 0) return;
+
+    els.parseProgressWrap.hidden = false;
+    els.parseProgressFill.style.width = '0%';
+    els.parseProgressText.textContent = 'Đang chuẩn bị đọc file...';
+
+    try {
+      const datasets = [];
+      for (let i = 0; i < files.length; i += 1) {
+        datasets.push(await parseSingleFileStreaming(files[i], i, files.length));
+      }
+      const merged = datasets.length === 1 ? datasets[0] : mergeParsedDatasets(datasets);
+      loadDataset(
+        merged,
+        files.map((f) => f.name),
+        false
+      );
+      showToast(`Đã đọc ${formatNumber(merged.parsedCount)} dòng từ ${files.length} file.`);
+    } catch (err) {
+      showToast(`Lỗi đọc file: ${err.message || err}`);
+    } finally {
+      els.parseProgressWrap.hidden = true;
+    }
+  }
+
+  async function loadServerInitialLog(showFeedback) {
+    if (window.location.protocol === 'file:') return;
+    try {
+      const metaRes = await fetch('/api/initial-log', { cache: 'no-store' });
+      if (!metaRes.ok) return;
+      const meta = await metaRes.json();
+      if (!meta.available) return;
+
+      els.parseProgressWrap.hidden = false;
+      els.parseProgressFill.style.width = '35%';
+      els.parseProgressText.textContent = `Đang tải ${meta.fileName}...`;
+
+      const contentRes = await fetch('/api/initial-log/content', { cache: 'no-store' });
+      if (!contentRes.ok) {
+        els.parseProgressWrap.hidden = true;
+        return;
+      }
+      const text = await contentRes.text();
+      els.parseProgressFill.style.width = '100%';
+      const parsed = parseText(text, { fileName: meta.fileName });
+      loadDataset(parsed, [meta.fileName], true);
+      if (showFeedback) {
+        showToast(`Đã tải lại ${meta.fileName} (${formatNumber(parsed.parsedCount)} dòng).`);
+      }
+    } catch (_) {
+      // Ignore if opened without backend server
+    } finally {
+      els.parseProgressWrap.hidden = true;
+    }
+  }
+
+  function triggerDownload(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function bindEvents() {
+    [els.btnPickFile, els.btnDropPick].forEach((labelEl) => {
+      if (!labelEl) return;
+      labelEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          els.fileInput.click();
+        }
+      });
+    });
+
+    els.fileInput.addEventListener('change', (ev) => {
+      const selected = Array.from(ev.target.files || []);
+      ev.target.value = '';
+      if (selected.length > 0) {
+        handleFiles(selected);
+      }
+    });
+
+    els.btnLoadSample.addEventListener('click', () => {
+      const parsed = parseText(SAMPLE_LOG, { fileName: 'ping_test_router_sample.txt' });
+      loadDataset(parsed, ['ping_test_router_sample.txt'], false);
+      showToast('Đã nạp dữ liệu mẫu theo định dạng log router.');
+    });
+
+    els.btnReloadFile.addEventListener('click', () => {
+      if (appState.serverInitialMode) {
+        loadServerInitialLog(true);
+      }
+    });
+
+    els.btnExportTxt.addEventListener('click', () => {
+      if (appState.filteredEntries.length === 0) return;
+      const content = exportToTxt(appState.filteredEntries);
+      triggerDownload(content, 'filtered_ping_log.txt', 'text/plain;charset=utf-8');
+    });
+
+    els.btnExportCsv.addEventListener('click', () => {
+      if (appState.filteredEntries.length === 0) return;
+      const content = exportToCsv(appState.filteredEntries);
+      triggerDownload(content, 'filtered_ping_log.csv', 'text/csv;charset=utf-8');
+    });
+
+    // Global Drag & Drop
+    window.addEventListener('dragenter', (ev) => {
+      if (!ev.dataTransfer || !Array.from(ev.dataTransfer.types || []).includes('Files')) return;
+      ev.preventDefault();
+      appState.dragDepth += 1;
+      els.dragOverlay.hidden = false;
+      els.dropzoneCard.classList.add('drag-active');
+    });
+
+    window.addEventListener('dragover', (ev) => {
+      if (!ev.dataTransfer || !Array.from(ev.dataTransfer.types || []).includes('Files')) return;
+      ev.preventDefault();
+    });
+
+    window.addEventListener('dragleave', () => {
+      appState.dragDepth = Math.max(0, appState.dragDepth - 1);
+      if (appState.dragDepth === 0) {
+        els.dragOverlay.hidden = true;
+        els.dropzoneCard.classList.remove('drag-active');
+      }
+    });
+
+    window.addEventListener('drop', (ev) => {
+      ev.preventDefault();
+      appState.dragDepth = 0;
+      els.dragOverlay.hidden = true;
+      els.dropzoneCard.classList.remove('drag-active');
+      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
+        handleFiles(ev.dataTransfer.files);
+      }
+    });
+
+    // Date & Time input updates
+    const onDateTimeChange = () => {
+      const ds = appState.dataset;
+      if (!ds) return;
+      const sMs = parseDateTimeInputs(els.startDate.value, els.startTime.value, false);
+      const eMs = parseDateTimeInputs(els.endDate.value, els.endTime.value, true);
+      if (sMs === null || eMs === null) return;
+      appState.activePreset = null;
+      appState.activeDay = null;
+      setTimeRange(sMs, eMs, false);
+      updatePresetHighlight();
+      applyFiltersAndRender();
+    };
+
+    [els.startDate, els.startTime, els.endDate, els.endTime].forEach((input) => {
+      input.addEventListener('change', onDateTimeChange);
+    });
+
+    // Time presets
+    els.timePresets.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-preset]');
+      if (!btn || !appState.dataset) return;
+      const ds = appState.dataset;
+      const preset = btn.dataset.preset;
+      appState.activePreset = preset;
+      appState.activeDay = null;
+
+      const durations = {
+        '15m': 15 * 60 * 1000,
+        '1h': 60 * 60 * 1000,
+        '6h': 6 * 60 * 60 * 1000,
+        '24h': 24 * 60 * 60 * 1000,
+      };
+
+      if (preset === 'all') {
+        setTimeRange(ds.minTimestampMs, ds.maxTimestampMs, true);
+      } else if (durations[preset]) {
+        setTimeRange(ds.maxTimestampMs - durations[preset], ds.maxTimestampMs, true);
+      }
+
+      updatePresetHighlight();
+      applyFiltersAndRender();
+    });
+
+    // Event type checkboxes & shortcuts
+    els.eventTypeChips.addEventListener('change', applyFiltersAndRender);
+    els.btnTypeAll.addEventListener('click', () => {
+      setSelectedEventTypes(['reply', 'general_failure', 'timeout', 'unreachable', 'other']);
+      applyFiltersAndRender();
+    });
+    els.btnTypeErrors.addEventListener('click', () => {
+      setSelectedEventTypes(['general_failure', 'timeout', 'unreachable']);
+      applyFiltersAndRender();
+    });
+    els.btnTypeReply.addEventListener('click', () => {
+      setSelectedEventTypes(['reply']);
+      applyFiltersAndRender();
+    });
+
+    // Latency, Host, Transitions, Reset
+    let inputTimer = null;
+    const debouncedApply = () => {
+      clearTimeout(inputTimer);
+      inputTimer = setTimeout(applyFiltersAndRender, 120);
+    };
+
+    els.minLatency.addEventListener('input', debouncedApply);
+    els.maxLatency.addEventListener('input', debouncedApply);
+    els.searchInput.addEventListener('input', debouncedApply);
+    els.hostFilter.addEventListener('change', applyFiltersAndRender);
+    els.onlyTransitions.addEventListener('change', applyFiltersAndRender);
+    els.btnResetFilters.addEventListener('click', resetAllFilters);
+
+    els.btnResetZoom.addEventListener('click', () => {
+      if (!appState.dataset) return;
+      appState.activePreset = 'all';
+      appState.activeDay = null;
+      setTimeRange(appState.dataset.minTimestampMs, appState.dataset.maxTimestampMs, true);
+      updatePresetHighlight();
+      applyFiltersAndRender();
+    });
+
+    els.btnToggleChart.addEventListener('click', () => {
+      appState.chartCollapsed = !appState.chartCollapsed;
+      els.chartBody.hidden = appState.chartCollapsed;
+      els.btnToggleChart.textContent = appState.chartCollapsed ? 'Mở rộng' : 'Thu gọn';
+      if (!appState.chartCollapsed) {
+        applyFiltersAndRender();
+      }
+    });
+
+    // Virtual table scrolling & row copy
+    let scrollScheduled = false;
+    els.logViewport.addEventListener('scroll', () => {
+      if (scrollScheduled) return;
+      scrollScheduled = true;
+      requestAnimationFrame(() => {
+        scrollScheduled = false;
+        renderVirtualRows();
+      });
+    });
+
+    els.virtualRows.addEventListener('click', async (ev) => {
+      const row = ev.target.closest('.log-row');
+      if (!row) return;
+      const idx = Number(row.dataset.idx);
+      const entry = appState.filteredEntries[idx];
+      if (!entry) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(entry.raw);
+          showToast(`Đã sao chép dòng #${entry.lineNo}`);
+        }
+      } catch (_) {
+        // Ignore clipboard errors in restricted contexts
+      }
+    });
+
+    els.btnScrollTop.addEventListener('click', () => {
+      els.logViewport.scrollTop = 0;
+    });
+    els.btnScrollBottom.addEventListener('click', () => {
+      els.logViewport.scrollTop = els.virtualSpacer.scrollHeight;
+    });
+
+    // Keyboard shortcut '/' to focus search
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key === '/' && document.activeElement.tagName !== 'INPUT') {
+        if (!els.workspace.hidden) {
+          ev.preventDefault();
+          els.searchInput.focus();
+        }
+      }
+    });
+  }
+
+  let keepaliveSource = null;
+
+  async function initBackendBridge() {
+    if (window.location.protocol === 'file:') return;
+    try {
+      const healthRes = await fetch('/api/health', { cache: 'no-store' });
+      if (healthRes.ok) {
+        const health = await healthRes.json();
+        if (health && health.mode === 'exe' && typeof EventSource !== 'undefined') {
+          keepaliveSource = new EventSource('/api/keepalive');
+          window.addEventListener('beforeunload', () => {
+            if (keepaliveSource) keepaliveSource.close();
+          });
+        }
+      }
+    } catch (_) {
+      // Ignore if backend health check is unavailable
+    }
+    loadServerInitialLog(false);
+  }
+
+  bindEvents();
+  initBackendBridge();
+})();

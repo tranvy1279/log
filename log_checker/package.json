@@ -1,0 +1,17 @@
+{
+  "name": "ping-log-checker",
+  "version": "1.0.0",
+  "description": "Local web application to read, filter by date/time and event type, and analyze Windows ping router logs.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js",
+    "build:exe": "powershell -ExecutionPolicy Bypass -File build-exe.ps1"
+  },
+  "keywords": [
+    "ping",
+    "log-reader",
+    "network-diagnostics"
+  ],
+  "license": "MIT"
+}
