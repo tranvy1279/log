@@ -19,11 +19,12 @@
 - **Lọc sự kiện linh hoạt**:
   - Bật/tắt từng loại sự kiện (`Reply`, `General failure`, `Request timed out`, `Unreachable`, `Khác`) kèm số lượng theo khoảng thời gian
   - Lọc theo ngưỡng độ trễ (`Từ ms – Đến ms`) để tìm các gói bị lag cao
-  - Tìm kiếm theo IP, nội dung, `#dòng` hoặc biểu thức `/regex/`
+  - Tìm kiếm theo IP, nội dung, `#dòng` hoặc biểu thức `/regex/` — gõ xong bấm nút **Tìm** hoặc nhấn **Enter** để xác nhận (nút sáng lên khi có nội dung chưa xác nhận)
+  - **Trỏ chọn sự kiện**: nhấn vào một điểm trên biểu đồ, một sự cố trong danh sách, hoặc một dòng trong bảng để chọn sự kiện đó — biểu đồ đánh dấu vị trí, bảng nhảy tới đúng dòng và làm nổi bật, thanh "Đã chọn" hiện chi tiết (bấm **Bỏ chọn** hoặc phím **Esc** để huỷ)
   - Chế độ **Chỉ điểm chuyển trạng thái** để xem nhanh các mốc bắt đầu lỗi và lúc hồi phục
 - **Phát hiện sự cố & gián đoạn ghi log**:
   - Tự động gom nhóm các đợt lỗi liên tiếp (`General failure`, `Request timed out`) và các khoảng trống mất log (logging gap)
-  - Nhấn vào bất kỳ sự cố nào để phóng to ngay khoảng thời gian đó
+  - Nhấn vào bất kỳ sự cố nào để chọn sự cố đó và phóng to ngay khoảng thời gian của nó
 - **Xuất dữ liệu**: Xuất các dòng đang lọc ra `.txt` hoặc `.csv` (mở trực tiếp trong Excel).
 
 ## Cách chạy

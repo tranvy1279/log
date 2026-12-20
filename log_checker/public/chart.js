@@ -33,6 +33,7 @@
   function createTimelineChart(canvas, tooltipEl, options) {
     const ctx = canvas.getContext('2d');
     const onRangeSelect = (options && options.onRangeSelect) || function () {};
+    const onEventSelect = (options && options.onEventSelect) || function () {};
 
     let state = {
       entries: [],
@@ -51,6 +52,7 @@
     };
 
     let hoverX = null;
+    let selectedEntry = null;
 
     function getDims() {
       const rect = canvas.getBoundingClientRect();
@@ -325,6 +327,37 @@
       }
     }
 
+    function drawSelected(plotLeft, plotTop, plotWidth, plotHeight) {
+      if (!selectedEntry) return;
+      const x = timeToX(selectedEntry.timestampMs, plotLeft, plotWidth);
+      if (x < plotLeft || x > plotLeft + plotWidth) return;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, plotTop);
+      ctx.lineTo(x + 0.5, plotTop + plotHeight);
+      ctx.stroke();
+
+      const y =
+        selectedEntry.type === 'reply' && selectedEntry.latencyMs !== null
+          ? latencyToY(selectedEntry.latencyMs, plotTop, plotHeight)
+          : plotTop + 10;
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fill();
+      ctx.restore();
+    }
+
     function drawOverlay(plotLeft, plotTop, plotWidth, plotHeight) {
       if (dragState.active) {
         const x1 = Math.max(plotLeft, Math.min(dragState.startX, dragState.currentX));
@@ -456,6 +489,7 @@
       } else {
         drawGaps(plotLeft, plotTop, plotWidth, plotHeight);
         drawSeries(plotLeft, plotTop, plotWidth, plotHeight);
+        drawSelected(plotLeft, plotTop, plotWidth, plotHeight);
         drawOverlay(plotLeft, plotTop, plotWidth, plotHeight);
       }
       ctx.restore();
@@ -497,6 +531,14 @@
         if (t2 > t1) {
           onRangeSelect(Math.floor(t1), Math.ceil(t2));
         }
+      } else {
+        // A click (not a drag) selects the nearest event at that time.
+        const targetMs = xToTime(xA, plotLeft, plotWidth);
+        const nearest = findNearestEntry(targetMs);
+        if (nearest) {
+          selectedEntry = nearest;
+          onEventSelect(nearest);
+        }
       }
       render();
     });
@@ -520,8 +562,14 @@
       ro.observe(canvas);
     }
 
+    function setSelected(entry) {
+      selectedEntry = entry || null;
+      render();
+    }
+
     return {
       setData,
+      setSelected,
       render,
     };
   }

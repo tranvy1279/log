@@ -185,6 +185,7 @@
 
                 <div class="search-box">
                   <input type="search" id="searchInput" placeholder="Tìm IP, nội dung, #dòng hoặc /regex/..." aria-label="Tìm kiếm trong log" />
+                  <button type="button" class="btn btn-primary btn-search" id="btnSearch" title="Xác nhận tìm kiếm (hoặc nhấn Enter)">Tìm</button>
                 </div>
 
                 <label class="toggle-check" title="Chỉ hiển thị các dòng chuyển trạng thái (ví dụ từ Reply sang Lỗi hoặc sau khoảng gián đoạn)">
@@ -233,7 +234,7 @@
             <div class="panel-header">
               <div>
                 <h2>Biểu đồ độ trễ &amp; sự cố theo thời gian</h2>
-                <p class="panel-hint">Kéo chuột ngang trên biểu đồ để phóng to khoảng giờ • Di chuột để xem chi tiết</p>
+                <p class="panel-hint">Nhấn vào một điểm để chọn sự kiện • Kéo chuột ngang để phóng to khoảng giờ • Di chuột để xem chi tiết</p>
               </div>
               <div class="chart-actions">
                 <button type="button" class="btn btn-xs btn-secondary" id="btnResetZoom" hidden>↺ Xem toàn bộ</button>
@@ -251,6 +252,11 @@
               <div class="canvas-wrap">
                 <canvas id="timelineCanvas"></canvas>
                 <div class="chart-tooltip" id="chartTooltip" hidden></div>
+              </div>
+              <div class="selected-event-bar" id="selectedEventBar" hidden>
+                <span class="selected-event-label">Đã chọn:</span>
+                <span class="selected-event-text" id="selectedEventText"></span>
+                <button type="button" class="btn btn-xs btn-ghost" id="btnClearSelection">Bỏ chọn</button>
               </div>
             </div>
           </div>

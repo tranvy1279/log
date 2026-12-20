@@ -126,6 +126,7 @@
     maxLatency: document.getElementById('maxLatency'),
     hostFilter: document.getElementById('hostFilter'),
     searchInput: document.getElementById('searchInput'),
+    btnSearch: document.getElementById('btnSearch'),
     onlyTransitions: document.getElementById('onlyTransitions'),
     btnResetFilters: document.getElementById('btnResetFilters'),
 
@@ -145,6 +146,9 @@
     chartBody: document.getElementById('chartBody'),
     btnResetZoom: document.getElementById('btnResetZoom'),
     btnToggleChart: document.getElementById('btnToggleChart'),
+    selectedEventBar: document.getElementById('selectedEventBar'),
+    selectedEventText: document.getElementById('selectedEventText'),
+    btnClearSelection: document.getElementById('btnClearSelection'),
 
     incidentsSummary: document.getElementById('incidentsSummary'),
     incidentsList: document.getElementById('incidentsList'),
@@ -170,6 +174,9 @@
     gapByLineKey: new Map(),
     filteredEntries: [],
     timeSlice: [],
+    appliedSearch: '',
+    selectedEntryKey: null,
+    selectedIncidentKey: null,
     chartCollapsed: false,
     dragDepth: 0,
     toastTimer: null,
@@ -183,7 +190,72 @@
       updatePresetHighlight();
       applyFiltersAndRender();
     },
+    onEventSelect: (entry) => {
+      selectEntry(entry, { scrollTable: true });
+    },
   });
+
+  function entryKey(entry) {
+    return `${entry.fileName || ''}:${entry.lineNo}:${entry.timestampMs}`;
+  }
+
+  function selectEntry(entry, options) {
+    if (!entry) return;
+    appState.selectedEntryKey = entryKey(entry);
+    chart.setSelected(entry);
+
+    const label = EVENT_LABELS[entry.type] || entry.type;
+    const hostText = entry.host ? ` • ${entry.host}` : '';
+    els.selectedEventText.textContent =
+      `#${entry.lineNo} • ${entry.rawTimestamp} • ${label}${hostText} • ${entry.message}`;
+    els.selectedEventText.title = entry.raw;
+    els.selectedEventBar.hidden = false;
+
+    const idx = appState.filteredEntries.findIndex(
+      (e) => entryKey(e) === appState.selectedEntryKey
+    );
+    if (options && options.scrollTable) {
+      if (idx >= 0) {
+        const viewportHeight = els.logViewport.clientHeight || 460;
+        els.logViewport.scrollTop = Math.max(
+          0,
+          idx * ROW_HEIGHT - Math.floor(viewportHeight / 2)
+        );
+      } else {
+        showToast('Sự kiện đã chọn đang bị bộ lọc hiện tại ẩn khỏi bảng');
+      }
+    }
+    renderVirtualRows();
+  }
+
+  function clearSelection() {
+    appState.selectedEntryKey = null;
+    appState.selectedIncidentKey = null;
+    chart.setSelected(null);
+    els.selectedEventBar.hidden = true;
+    els.selectedEventText.textContent = '';
+    document
+      .querySelectorAll('.incident-item.selected')
+      .forEach((el) => {
+        el.classList.remove('selected');
+        el.setAttribute('aria-pressed', 'false');
+      });
+    renderVirtualRows();
+  }
+
+  function updateSearchPending() {
+    const pending = els.searchInput.value !== appState.appliedSearch;
+    els.btnSearch.classList.toggle('pending', pending);
+    els.btnSearch.title = pending
+      ? 'Có nội dung tìm kiếm chưa xác nhận — bấm để tìm (hoặc nhấn Enter)'
+      : 'Xác nhận tìm kiếm (hoặc nhấn Enter)';
+  }
+
+  function applySearch() {
+    appState.appliedSearch = els.searchInput.value;
+    updateSearchPending();
+    applyFiltersAndRender();
+  }
 
   function showToast(msg) {
     els.toast.textContent = msg;
@@ -426,6 +498,12 @@
     els.maxLatency.value = '';
     els.hostFilter.value = 'all';
     els.searchInput.value = '';
+    appState.appliedSearch = '';
+    appState.selectedEntryKey = null;
+    appState.selectedIncidentKey = null;
+    chart.setSelected(null);
+    els.selectedEventBar.hidden = true;
+    updateSearchPending();
     els.onlyTransitions.checked = false;
     updatePresetHighlight();
     applyFiltersAndRender();
@@ -443,7 +521,7 @@
       minLatencyMs: els.minLatency.value,
       maxLatencyMs: els.maxLatency.value,
       host: els.hostFilter.value,
-      search: els.searchInput.value,
+      search: appState.appliedSearch,
       onlyTransitions: els.onlyTransitions.checked,
       gapThresholdMs: appState.gapThresholdMs,
     });
@@ -531,12 +609,15 @@
       return;
     }
 
-    els.incidentsSummary.textContent = `${incidents.outages.length} đợt lỗi, ${incidents.gaps.length} khoảng gián đoạn • Nhấn để phóng to`;
+    els.incidentsSummary.textContent = `${incidents.outages.length} đợt lỗi, ${incidents.gaps.length} khoảng gián đoạn • Nhấn để chọn và phóng to`;
 
     for (const inc of incidents.incidents) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `incident-item ${inc.kind}`;
+      const incidentKey = `${inc.kind}:${inc.startMs}:${inc.endMs}`;
+      const isSelected = incidentKey === appState.selectedIncidentKey;
+      btn.className = `incident-item ${inc.kind}${isSelected ? ' selected' : ''}`;
+      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
 
       if (inc.kind === 'outage') {
         const durLabel = inc.count === 1 ? '1 sự kiện' : formatDuration(inc.durationMs);
@@ -570,11 +651,18 @@
 
       btn.addEventListener('click', () => {
         const padMs = 10000;
+        appState.selectedIncidentKey = incidentKey;
         appState.activePreset = null;
         appState.activeDay = null;
         setTimeRange(inc.startMs - padMs, inc.endMs + padMs, true);
         updatePresetHighlight();
         applyFiltersAndRender();
+        const firstEntry = appState.timeSlice.find(
+          (e) => e.timestampMs >= inc.startMs
+        );
+        if (firstEntry) {
+          selectEntry(firstEntry, { scrollTable: true });
+        }
       });
 
       list.appendChild(btn);
@@ -622,7 +710,7 @@
 
     els.virtualRows.style.transform = `translateY(${startIdx * ROW_HEIGHT}px)`;
 
-    const searchQ = els.searchInput.value;
+    const searchQ = appState.appliedSearch;
     const parts = [];
 
     for (let i = startIdx; i < endIdx; i += 1) {
@@ -632,6 +720,7 @@
       const rowClasses = ['log-row'];
       if (isErr) rowClasses.push('row-error');
       if (gapDur) rowClasses.push('row-gap-after');
+      if (entryKey(e) === appState.selectedEntryKey) rowClasses.push('selected');
 
       let latHtml = '<span style="color:var(--text-dim)">—</span>';
       if (e.type === 'reply' && e.latencyMs !== null) {
@@ -653,7 +742,7 @@
         : '';
 
       parts.push(`
-        <div class="${rowClasses.join(' ')}" data-idx="${i}" title="Nhấn để sao chép dòng log gốc">
+        <div class="${rowClasses.join(' ')}" data-idx="${i}" title="Nhấn để chọn sự kiện và sao chép dòng log gốc">
           <div class="col-line">#${e.lineNo}</div>
           <div class="col-time"><span>${escapeHtml(e.rawTimestamp)}</span>${gapBadge}</div>
           <div class="col-event"><span class="ev-badge ${e.type}">${escapeHtml(
@@ -906,7 +995,16 @@
 
     els.minLatency.addEventListener('input', debouncedApply);
     els.maxLatency.addEventListener('input', debouncedApply);
-    els.searchInput.addEventListener('input', debouncedApply);
+    // Search applies only on confirm: the "Tìm" button or Enter.
+    els.searchInput.addEventListener('input', updateSearchPending);
+    els.searchInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        applySearch();
+      }
+    });
+    els.btnSearch.addEventListener('click', applySearch);
+    els.btnClearSelection.addEventListener('click', clearSelection);
     els.hostFilter.addEventListener('change', applyFiltersAndRender);
     els.onlyTransitions.addEventListener('change', applyFiltersAndRender);
     els.btnResetFilters.addEventListener('click', resetAllFilters);
@@ -946,6 +1044,7 @@
       const idx = Number(row.dataset.idx);
       const entry = appState.filteredEntries[idx];
       if (!entry) return;
+      selectEntry(entry, { scrollTable: false });
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           await navigator.clipboard.writeText(entry.raw);
@@ -965,6 +1064,10 @@
 
     // Keyboard shortcut '/' to focus search
     window.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && appState.selectedEntryKey) {
+        clearSelection();
+        return;
+      }
       if (ev.key === '/' && document.activeElement.tagName !== 'INPUT') {
         if (!els.workspace.hidden) {
           ev.preventDefault();
