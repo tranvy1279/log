@@ -86,7 +86,7 @@ exeTest('LogChecker.exe serves embedded assets, initial log, and shuts down clea
 
     const meta = await (await fetch(`${baseUrl}/api/initial-log`)).json();
     assert.equal(meta.available, true);
-    assert.equal(meta.fileName, 'router.txt');
+    assert.equal(meta.fileName, 'app.log');
 
     const content = await (await fetch(`${baseUrl}/api/initial-log/content`)).text();
     assert.equal(content, sample);
