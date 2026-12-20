@@ -46,7 +46,7 @@ test('serves static assets and rejects directory traversal', async () => {
     const home = await fetch(`${baseUrl}/`);
     assert.equal(home.status, 200);
     const html = await home.text();
-    assert.match(html, /Ping Log Checker/);
+    assert.match(html, /Log Checker/);
 
     const traversalStatus = await rawHttpGetStatus(port, '/%2e%2e/package.json');
     assert.equal(traversalStatus, 403);

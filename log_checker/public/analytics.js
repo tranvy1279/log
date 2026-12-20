@@ -7,7 +7,14 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const ERROR_TYPES = new Set(['general_failure', 'timeout', 'unreachable']);
+  const ERROR_TYPES = new Set([
+    'fatal', 'error', 'general_failure', 'timeout', 'unreachable',
+  ]);
+
+  const KNOWN_TYPES = [
+    'reply', 'general_failure', 'timeout', 'unreachable',
+    'fatal', 'error', 'warning', 'info', 'debug', 'other',
+  ];
 
   function isErrorType(type) {
     return ERROR_TYPES.has(type);
@@ -83,10 +90,31 @@
       }
     }
 
-    const lower = q.toLowerCase();
+    // Plain search: whitespace-separated terms are ANDed; a term
+    // prefixed with "-" excludes lines containing it, e.g.
+    // "error -timeout" or "-healthcheck". "#123" matches a line number.
+    const terms = q.split(/\s+/).filter(Boolean);
+    const includes = [];
+    const excludes = [];
+    for (const term of terms) {
+      if (term.startsWith('-') && term.length > 1) {
+        excludes.push(term.slice(1).toLowerCase());
+      } else {
+        includes.push(term.toLowerCase());
+      }
+    }
+    const termMatches = (entry, term) => {
+      if (term.startsWith('#')) {
+        return String(entry.lineNo) === term.slice(1);
+      }
+      return (
+        entry.raw.toLowerCase().includes(term) ||
+        String(entry.lineNo).includes(term)
+      );
+    };
     return (entry) =>
-      entry.raw.toLowerCase().includes(lower) ||
-      String(entry.lineNo).includes(lower);
+      includes.every((term) => termMatches(entry, term)) &&
+      !excludes.some((term) => termMatches(entry, term));
   }
 
   function normalizeTypeSet(types) {
@@ -107,22 +135,14 @@
    * Count event types within a slice (e.g., before type-checkbox filtering).
    */
   function countByType(entries) {
-    const counts = {
-      reply: 0,
-      general_failure: 0,
-      timeout: 0,
-      unreachable: 0,
-      other: 0,
-      errorTotal: 0,
-      total: entries.length,
-    };
+    const counts = { errorTotal: 0, total: entries.length };
+    for (const t of KNOWN_TYPES) counts[t] = 0;
     for (let i = 0; i < entries.length; i += 1) {
       const t = entries[i].type;
-      if (Object.prototype.hasOwnProperty.call(counts, t)) {
-        counts[t] += 1;
-      } else {
-        counts.other += 1;
+      if (!Object.prototype.hasOwnProperty.call(counts, t)) {
+        counts[t] = 0;
       }
+      counts[t] += 1;
       if (ERROR_TYPES.has(t)) {
         counts.errorTotal += 1;
       }
@@ -152,6 +172,12 @@
     const minLat = hasMinLat ? Number(opts.minLatencyMs) : null;
     const maxLat = hasMaxLat ? Number(opts.maxLatencyMs) : null;
     const hostFilter = opts.host && opts.host !== 'all' ? opts.host : '';
+    const bookmarkKeys =
+      opts.onlyBookmarks && opts.bookmarkedKeys
+        ? opts.bookmarkedKeys instanceof Set
+          ? opts.bookmarkedKeys
+          : new Set(opts.bookmarkedKeys)
+        : null;
     const matcher = buildSearchMatcher(opts.search);
     const onlyTransitions = Boolean(opts.onlyTransitions);
     const gapThresholdMs =
@@ -167,7 +193,20 @@
         continue;
       }
 
-      if (hostFilter && entry.host !== hostFilter) {
+      if (
+        hostFilter &&
+        entry.host !== hostFilter &&
+        entry.source !== hostFilter
+      ) {
+        continue;
+      }
+
+      if (
+        bookmarkKeys &&
+        !bookmarkKeys.has(
+          `${entry.fileName || ''}:${entry.lineNo}:${entry.timestampMs}`
+        )
+      ) {
         continue;
       }
 
@@ -273,11 +312,17 @@
     latencies.sort((a, b) => a - b);
     intervals.sort((a, b) => a - b);
 
+    // Availability/loss only mean something for ping-style logs where
+    // replies are the success signal.
     const measurableTotal = counts.reply + counts.errorTotal;
     const availabilityPct =
-      measurableTotal > 0 ? (counts.reply / measurableTotal) * 100 : null;
+      counts.reply > 0 && measurableTotal > 0
+        ? (counts.reply / measurableTotal) * 100
+        : null;
     const lossPct =
-      measurableTotal > 0 ? (counts.errorTotal / measurableTotal) * 100 : null;
+      counts.reply > 0 && measurableTotal > 0
+        ? (counts.errorTotal / measurableTotal) * 100
+        : null;
 
     const medianIntervalMs =
       intervals.length > 0 ? percentile(intervals, 0.5) : 1000;
@@ -360,6 +405,8 @@
             durationMs: 0,
             count: 0,
             breakdown: {
+              fatal: 0,
+              error: 0,
               general_failure: 0,
               timeout: 0,
               unreachable: 0,
@@ -383,7 +430,7 @@
           currentOutage.breakdown[entry.type] += 1;
         }
       } else if (currentOutage) {
-        closeOutage(entry.type === 'reply' ? entry.timestampMs : null);
+        closeOutage(entry.timestampMs);
       }
     }
 
@@ -420,6 +467,9 @@
       'Line',
       'Timestamp',
       'EventType',
+      'Level',
+      'Source',
+      'Format',
       'Host',
       'LatencyMs',
       'Bytes',
@@ -431,6 +481,9 @@
         e.lineNo,
         e.rawTimestamp,
         e.type,
+        e.level || '',
+        e.source || '',
+        e.format || '',
         e.host,
         e.isSubMs ? '<1' : e.latencyMs !== null ? e.latencyMs : '',
         e.bytes !== null ? e.bytes : '',
@@ -444,6 +497,8 @@
   }
 
   return {
+    ERROR_TYPES,
+    KNOWN_TYPES,
     isErrorType,
     sliceByTimeRange,
     countByType,

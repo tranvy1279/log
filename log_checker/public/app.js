@@ -11,12 +11,44 @@
   const CHUNK_BYTES = 2 * 1024 * 1024;
 
   const EVENT_LABELS = {
-    reply: 'Reply',
+    fatal: 'Fatal',
+    error: 'Error',
     general_failure: 'General failure',
     timeout: 'Timed out',
     unreachable: 'Unreachable',
+    warning: 'Warning',
+    reply: 'Reply',
+    info: 'Info',
+    debug: 'Debug',
     other: 'Khác',
   };
+  const TYPE_ORDER = [
+    'fatal', 'error', 'general_failure', 'timeout', 'unreachable',
+    'warning', 'reply', 'info', 'debug', 'other',
+  ];
+  const ERROR_TYPE_LIST = [
+    'fatal', 'error', 'general_failure', 'timeout', 'unreachable',
+  ];
+  const FORMAT_LABELS = {
+    ping: 'Ping',
+    json: 'JSON Lines',
+    logfmt: 'logfmt',
+    syslog: 'Syslog',
+    'apache-access': 'Apache access',
+    'apache-error': 'Apache error',
+    generic: 'Timestamp + level',
+    plain: 'Severity thuần',
+  };
+  const BOOKMARK_STORAGE_KEY = 'logchecker.bookmarks.v1';
+
+  function loadBookmarks() {
+    try {
+      const raw = window.localStorage.getItem(BOOKMARK_STORAGE_KEY);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
 
   const SAMPLE_LOG = [
     '18-Dec-26 14:51:46.77 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
@@ -77,6 +109,14 @@
     '18-Dec-26 14:54:48.34 - Request timed out.',
     '18-Dec-26 14:54:51.30 - Request timed out.',
     '18-Dec-26 14:54:54.27 - Request timed out.',
+    '{"time":"2026-12-18T14:55:10+07:00","level":"error","msg":"database timeout","service":"api"}',
+    '2026-12-18 14:55:12,123 WARN [main] com.example.App - retrying connection',
+    'Dec 18 14:55:15 myhost sshd[123]: Accepted password for vy',
+    '172.17.50.10 - vy [18/Dec/2026:14:55:20 +0700] "GET /index.html HTTP/1.1" 200 1234 "-" "Mozilla"',
+    'ERROR plain severity line without timestamp',
+    'java.lang.Exception: sample stack trace',
+    '\tat com.example.App.main(App.java:10)',
+    '2026-12-18 14:56:00 INFO recovered',
   ].join('\r\n');
 
   const els = {
@@ -92,6 +132,7 @@
     fileNameLabel: document.getElementById('fileNameLabel'),
     fileRangeLabel: document.getElementById('fileRangeLabel'),
     unparsedBadge: document.getElementById('unparsedBadge'),
+    formatLabel: document.getElementById('formatLabel'),
 
     parseProgressWrap: document.getElementById('parseProgressWrap'),
     parseProgressFill: document.getElementById('parseProgressFill'),
@@ -115,18 +156,15 @@
     btnTypeAll: document.getElementById('btnTypeAll'),
     btnTypeErrors: document.getElementById('btnTypeErrors'),
     btnTypeReply: document.getElementById('btnTypeReply'),
-    chipOther: document.getElementById('chipOther'),
-    countReply: document.getElementById('countReply'),
-    countGeneralFailure: document.getElementById('countGeneralFailure'),
-    countTimeout: document.getElementById('countTimeout'),
-    countUnreachable: document.getElementById('countUnreachable'),
-    countOther: document.getElementById('countOther'),
 
     minLatency: document.getElementById('minLatency'),
     maxLatency: document.getElementById('maxLatency'),
     hostFilter: document.getElementById('hostFilter'),
     searchInput: document.getElementById('searchInput'),
     btnSearch: document.getElementById('btnSearch'),
+    btnFindPrev: document.getElementById('btnFindPrev'),
+    btnFindNext: document.getElementById('btnFindNext'),
+    onlyBookmarks: document.getElementById('onlyBookmarks'),
     onlyTransitions: document.getElementById('onlyTransitions'),
     btnResetFilters: document.getElementById('btnResetFilters'),
 
@@ -139,6 +177,10 @@
     kpiLatencyAvg: document.getElementById('kpiLatencyAvg'),
     kpiLatencyMinMax: document.getElementById('kpiLatencyMinMax'),
     kpiJitter: document.getElementById('kpiJitter'),
+    kpiReplyLabel: document.getElementById('kpiReplyLabel'),
+    kpiErrorsLabel: document.getElementById('kpiErrorsLabel'),
+    kpiLatencyLabel: document.getElementById('kpiLatencyLabel'),
+    kpiJitterLabel: document.getElementById('kpiJitterLabel'),
     kpiIncidentsCount: document.getElementById('kpiIncidentsCount'),
 
     timelineCanvas: document.getElementById('timelineCanvas'),
@@ -150,6 +192,7 @@
     selectedEventText: document.getElementById('selectedEventText'),
     btnClearSelection: document.getElementById('btnClearSelection'),
     btnGoDetail: document.getElementById('btnGoDetail'),
+    btnBookmark: document.getElementById('btnBookmark'),
     tabIncidentsCount: document.getElementById('tabIncidentsCount'),
     tabDetailCount: document.getElementById('tabDetailCount'),
 
@@ -182,6 +225,7 @@
     selectedIncidentKey: null,
     activeTab: 'overview',
     tabHistory: [],
+    bookmarks: loadBookmarks(),
     chartCollapsed: false,
     dragDepth: 0,
     toastTimer: null,
@@ -215,6 +259,7 @@
       `#${entry.lineNo} • ${entry.rawTimestamp} • ${label}${hostText} • ${entry.message}`;
     els.selectedEventText.title = entry.raw;
     els.selectedEventBar.hidden = false;
+    updateBookmarkButton();
 
     const idx = appState.filteredEntries.findIndex(
       (e) => entryKey(e) === appState.selectedEntryKey
@@ -246,6 +291,62 @@
         el.setAttribute('aria-pressed', 'false');
       });
     renderVirtualRows();
+  }
+
+  function updateBookmarkButton() {
+    const marked =
+      appState.selectedEntryKey &&
+      appState.bookmarks.has(appState.selectedEntryKey);
+    els.btnBookmark.textContent = marked ? '★ Đã bookmark' : '☆ Bookmark';
+  }
+
+  function toggleBookmarkSelected() {
+    if (!appState.selectedEntryKey) {
+      showToast('Chọn một sự kiện trước rồi mới bookmark (phím B)');
+      return;
+    }
+    const key = appState.selectedEntryKey;
+    if (appState.bookmarks.has(key)) {
+      appState.bookmarks.delete(key);
+      showToast('Đã bỏ bookmark');
+    } else {
+      appState.bookmarks.add(key);
+      showToast('Đã bookmark sự kiện (★)');
+    }
+    try {
+      window.localStorage.setItem(
+        BOOKMARK_STORAGE_KEY,
+        JSON.stringify(Array.from(appState.bookmarks))
+      );
+    } catch (_) {
+      // localStorage may be unavailable (file:// restrictions); the
+      // bookmark still applies for this session.
+    }
+    updateBookmarkButton();
+    if (els.onlyBookmarks.checked) {
+      applyFiltersAndRender();
+    } else {
+      renderVirtualRows();
+    }
+  }
+
+  function jumpToMatch(direction) {
+    const entries = appState.filteredEntries;
+    if (entries.length === 0) {
+      showToast('Không có kết quả nào để nhảy tới');
+      return;
+    }
+    const currentIdx = entries.findIndex(
+      (e) => entryKey(e) === appState.selectedEntryKey
+    );
+    let nextIdx;
+    if (currentIdx === -1) {
+      nextIdx = direction > 0 ? 0 : entries.length - 1;
+    } else {
+      nextIdx = (currentIdx + direction + entries.length) % entries.length;
+    }
+    switchTab('detail');
+    selectEntry(entries[nextIdx], { scrollTable: true });
   }
 
   function updateSearchPending() {
@@ -433,6 +534,22 @@
     });
   }
 
+  function buildEventChips(types) {
+    els.eventTypeChips.innerHTML = '';
+    const present = TYPE_ORDER.filter((t) => types.includes(t));
+    for (const type of present) {
+      const label = document.createElement('label');
+      label.className = `event-chip ${type}`;
+      label.innerHTML =
+        `<input type="checkbox" value="${type}" checked />` +
+        '<span class="dot"></span>' +
+        `<span class="chip-name">${escapeHtml(EVENT_LABELS[type] || type)}</span>` +
+        `<span class="chip-count" data-count-for="${type}">0</span>`;
+      els.eventTypeChips.appendChild(label);
+    }
+    els.btnTypeReply.hidden = !types.includes('reply');
+  }
+
   function buildDayPills(days) {
     els.dayPills.innerHTML = '';
     if (!days || days.length <= 1) {
@@ -463,7 +580,7 @@
   }
 
   function populateHosts(hosts) {
-    els.hostFilter.innerHTML = '<option value="all">Tất cả IP</option>';
+    els.hostFilter.innerHTML = '<option value="all">Tất cả nguồn</option>';
     if (!hosts || hosts.length <= 1) {
       els.hostFilter.hidden = true;
       els.hostFilter.value = 'all';
@@ -527,9 +644,14 @@
 
     buildDayPills(dataset.days);
     populateHosts(dataset.hosts);
+    buildEventChips(dataset.types || []);
 
-    const hasOther = dataset.entries.some((e) => e.type === 'other');
-    els.chipOther.hidden = !hasOther;
+    const formatParts = Object.entries(dataset.formats || {})
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => `${FORMAT_LABELS[name] || name} ×${formatNumber(count)}`);
+    els.formatLabel.hidden = formatParts.length === 0;
+    els.formatLabel.textContent = formatParts.join(' • ');
+    els.formatLabel.title = 'Định dạng log tự nhận diện theo từng dòng';
 
     resetAllFilters();
   }
@@ -540,7 +662,7 @@
     appState.activePreset = 'all';
     appState.activeDay = null;
     setTimeRange(ds.minTimestampMs, ds.maxTimestampMs, true);
-    setSelectedEventTypes(['reply', 'general_failure', 'timeout', 'unreachable', 'other']);
+    setSelectedEventTypes(ds.types || TYPE_ORDER);
     els.minLatency.value = '';
     els.maxLatency.value = '';
     els.hostFilter.value = 'all';
@@ -554,6 +676,7 @@
     switchTab('overview', { pushHistory: false });
     updateSearchPending();
     els.onlyTransitions.checked = false;
+    els.onlyBookmarks.checked = false;
     updatePresetHighlight();
     applyFiltersAndRender();
   }
@@ -572,19 +695,21 @@
       host: els.hostFilter.value,
       search: appState.appliedSearch,
       onlyTransitions: els.onlyTransitions.checked,
+      onlyBookmarks: els.onlyBookmarks.checked,
+      bookmarkedKeys: appState.bookmarks,
       gapThresholdMs: appState.gapThresholdMs,
     });
 
     appState.timeSlice = result.timeSlice;
     appState.filteredEntries = result.entries;
 
-    // Update type count badges
+    // Update type count badges on the dynamically built chips.
     const twc = result.timeWindowCounts;
-    els.countReply.textContent = formatNumber(twc.reply);
-    els.countGeneralFailure.textContent = formatNumber(twc.general_failure);
-    els.countTimeout.textContent = formatNumber(twc.timeout);
-    els.countUnreachable.textContent = formatNumber(twc.unreachable);
-    els.countOther.textContent = formatNumber(twc.other);
+    els.eventTypeChips
+      .querySelectorAll('[data-count-for]')
+      .forEach((span) => {
+        span.textContent = formatNumber(twc[span.dataset.countFor] || 0);
+      });
 
     // Compute stats & incidents over the selected time window
     const stats = computeStats(result.timeSlice);
@@ -613,38 +738,64 @@
 
   function renderKpis(stats, incidents) {
     const c = stats.counts;
+    const hasReply = c.reply > 0;
     els.kpiTotal.textContent = formatNumber(c.total);
     els.kpiDuration.textContent = `Thời lượng: ${formatDuration(stats.durationMs)}`;
 
-    els.kpiReply.textContent = formatNumber(c.reply);
-    els.kpiAvailability.textContent =
-      stats.availabilityPct !== null
-        ? `Ổn định ${stats.availabilityPct.toFixed(1)}%`
+    if (hasReply) {
+      els.kpiReplyLabel.textContent = 'Thành công (Reply)';
+      els.kpiReply.textContent = formatNumber(c.reply);
+      els.kpiAvailability.textContent =
+        stats.availabilityPct !== null
+          ? `Ổn định ${stats.availabilityPct.toFixed(1)}%`
+          : '—';
+      els.kpiErrorsLabel.textContent = 'Mất gói / Lỗi';
+    } else {
+      els.kpiReplyLabel.textContent = 'Info / Debug';
+      els.kpiReply.textContent = formatNumber(c.info + c.debug);
+      const topType = TYPE_ORDER
+        .filter((t) => c[t] > 0)
+        .sort((a, b) => c[b] - c[a])[0];
+      els.kpiAvailability.textContent = topType
+        ? `Nhiều nhất: ${EVENT_LABELS[topType] || topType} (${formatNumber(c[topType])})`
         : '—';
+      els.kpiErrorsLabel.textContent = 'Lỗi (Fatal/Error...)';
+    }
 
     els.kpiErrors.textContent = formatNumber(c.errorTotal);
-    const lossText =
-      stats.lossPct !== null ? `Mất gói ${stats.lossPct.toFixed(1)}%` : '—';
     const breakdownParts = [];
-    if (c.general_failure > 0) breakdownParts.push(`${c.general_failure} Gen. fail`);
-    if (c.timeout > 0) breakdownParts.push(`${c.timeout} Timed out`);
-    if (c.unreachable > 0) breakdownParts.push(`${c.unreachable} Unreach`);
+    for (const t of ERROR_TYPE_LIST) {
+      if (c[t] > 0) breakdownParts.push(`${c[t]} ${EVENT_LABELS[t]}`);
+    }
+    if (c.warning > 0) breakdownParts.push(`${c.warning} Warning`);
+    const lossText =
+      hasReply && stats.lossPct !== null
+        ? `Mất gói ${stats.lossPct.toFixed(1)}%`
+        : '';
     els.kpiErrorBreakdown.textContent =
-      breakdownParts.length > 0 ? `${lossText} (${breakdownParts.join(', ')})` : lossText;
+      [lossText, breakdownParts.join(', ')].filter(Boolean).join(' • ') || 'Không có lỗi';
 
     if (stats.avgLatencyMs !== null) {
+      els.kpiLatencyLabel.textContent = 'Độ trễ TB / P95';
       const p95 = stats.p95LatencyMs !== null ? `${stats.p95LatencyMs.toFixed(1)}` : '—';
       els.kpiLatencyAvg.textContent = `${stats.avgLatencyMs.toFixed(1)} / ${p95} ms`;
       const minText = stats.subMsCount > 0 && stats.minLatencyMs === 0 ? '<1' : stats.minLatencyMs;
       els.kpiLatencyMinMax.textContent = `Min ${minText} ms • Max ${stats.maxLatencyMs} ms`;
+      els.kpiJitterLabel.textContent = 'Jitter TB';
+      els.kpiJitter.textContent =
+        stats.jitterMs !== null ? `${stats.jitterMs.toFixed(2)} ms` : '—';
     } else {
-      els.kpiLatencyAvg.textContent = '—';
-      els.kpiLatencyMinMax.textContent = 'Không có gói Reply';
+      els.kpiLatencyLabel.textContent = 'Tốc độ sự kiện';
+      const perMinute =
+        stats.durationMs > 0 ? c.total / (stats.durationMs / 60000) : null;
+      els.kpiLatencyAvg.textContent =
+        perMinute !== null ? `${perMinute.toFixed(1)}/phút` : '—';
+      els.kpiLatencyMinMax.textContent = `${formatNumber(c.warning)} cảnh báo`;
+      els.kpiJitterLabel.textContent = 'Cảnh báo (Warning)';
+      els.kpiJitter.textContent = formatNumber(c.warning);
     }
 
-    els.kpiJitter.textContent =
-      stats.jitterMs !== null ? `${stats.jitterMs.toFixed(2)} ms` : '—';
-    els.kpiIncidentsCount.textContent = `${incidents.outages.length} đợt mất kết nối • ${incidents.gaps.length} gián đoạn log`;
+    els.kpiIncidentsCount.textContent = `${incidents.outages.length} đợt lỗi • ${incidents.gaps.length} gián đoạn log`;
     const incidentTotal = incidents.outages.length + incidents.gaps.length;
     els.tabIncidentsCount.textContent = incidentTotal > 0 ? `(${formatNumber(incidentTotal)})` : '';
   }
@@ -654,9 +805,9 @@
     list.innerHTML = '';
 
     if (incidents.incidents.length === 0) {
-      els.incidentsSummary.textContent = 'Không phát hiện mất kết nối hoặc gián đoạn log';
+      els.incidentsSummary.textContent = 'Không phát hiện đợt lỗi hoặc gián đoạn log';
       list.innerHTML =
-        '<div class="incidents-empty">Kết nối ổn định trong khoảng thời gian đã chọn.</div>';
+        '<div class="incidents-empty">Không có sự cố trong khoảng thời gian đã chọn.</div>';
       return;
     }
 
@@ -673,18 +824,16 @@
       if (inc.kind === 'outage') {
         const durLabel = inc.count === 1 ? '1 sự kiện' : formatDuration(inc.durationMs);
         const tags = [];
-        if (inc.breakdown.general_failure > 0) {
-          tags.push(`<span class="inc-tag failure">${inc.breakdown.general_failure}× General failure</span>`);
-        }
-        if (inc.breakdown.timeout > 0) {
-          tags.push(`<span class="inc-tag timeout">${inc.breakdown.timeout}× Timed out</span>`);
-        }
-        if (inc.breakdown.unreachable > 0) {
-          tags.push(`<span class="inc-tag unreachable">${inc.breakdown.unreachable}× Unreachable</span>`);
+        for (const [type, count] of Object.entries(inc.breakdown)) {
+          if (count > 0) {
+            tags.push(
+              `<span class="inc-tag ${type === 'timeout' || type === 'warning' ? 'timeout' : type === 'unreachable' ? 'unreachable' : 'failure'}">${count}× ${escapeHtml(EVENT_LABELS[type] || type)}</span>`
+            );
+          }
         }
         btn.innerHTML = `
           <div class="incident-top">
-            <span class="incident-title">Đợt mất kết nối (#${inc.startLineNo}–#${inc.endLineNo})</span>
+            <span class="incident-title">Đợt lỗi (#${inc.startLineNo}–#${inc.endLineNo})</span>
             <span class="incident-dur">${escapeHtml(durLabel)}</span>
           </div>
           <div class="incident-meta">${formatClock(inc.startMs)} → ${formatClock(inc.endMs)}</div>
@@ -736,7 +885,11 @@
     const escaped = escapeHtml(text);
     const q = (query || '').trim();
     if (!q || q.startsWith('/')) return escaped;
-    const safePattern = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const positive = q
+      .split(/\s+/)
+      .find((term) => term && !term.startsWith('-') && !term.startsWith('#'));
+    if (!positive) return escaped;
+    const safePattern = positive.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     try {
       const re = new RegExp(`(${safePattern})`, 'gi');
       return escaped.replace(re, '<mark>$1</mark>');
@@ -768,12 +921,15 @@
 
     for (let i = startIdx; i < endIdx; i += 1) {
       const e = entries[i];
-      const isErr = e.type !== 'reply' && e.type !== 'other';
+      const isErr = ERROR_TYPE_LIST.includes(e.type);
       const gapDur = appState.gapByLineKey.get(`${e.lineNo}:${e.timestampMs}`);
       const rowClasses = ['log-row'];
       if (isErr) rowClasses.push('row-error');
       if (gapDur) rowClasses.push('row-gap-after');
+      if (e.type === 'warning') rowClasses.push('row-warning');
       if (entryKey(e) === appState.selectedEntryKey) rowClasses.push('selected');
+      const isBookmarked = appState.bookmarks.has(entryKey(e));
+      if (isBookmarked) rowClasses.push('bookmarked');
 
       let latHtml = '<span style="color:var(--text-dim)">—</span>';
       if (e.type === 'reply' && e.latencyMs !== null) {
@@ -784,6 +940,8 @@
       }
 
       const metaParts = [];
+      if (e.level) metaParts.push(e.level.toUpperCase());
+      if (e.format) metaParts.push(FORMAT_LABELS[e.format] || e.format);
       if (e.bytes !== null) metaParts.push(`${e.bytes}B`);
       if (e.ttl !== null) metaParts.push(`TTL ${e.ttl}`);
       const metaHtml = metaParts.length > 0 ? metaParts.join(' / ') : '—';
@@ -794,17 +952,23 @@
           )}</span>`
         : '';
 
+      const firstLine = (e.message || '').split('\n')[0];
+      const continuationBadge =
+        e.continuationCount > 0
+          ? ` <span class="gap-pill" title="Gồm ${e.continuationCount} dòng nối tiếp (stack trace)">+${e.continuationCount} dòng</span>`
+          : '';
+
       parts.push(`
         <div class="${rowClasses.join(' ')}" data-idx="${i}" title="Nhấn để chọn sự kiện và sao chép dòng log gốc">
-          <div class="col-line">#${e.lineNo}</div>
+          <div class="col-line">${isBookmarked ? '<span class="bookmark-star">★</span>' : ''}#${e.lineNo}</div>
           <div class="col-time"><span>${escapeHtml(e.rawTimestamp)}</span>${gapBadge}</div>
           <div class="col-event"><span class="ev-badge ${e.type}">${escapeHtml(
             EVENT_LABELS[e.type] || e.type
           )}</span></div>
-          <div class="col-host">${escapeHtml(e.host || '—')}</div>
+          <div class="col-host">${escapeHtml(e.host || e.source || '—')}</div>
           <div class="col-latency">${latHtml}</div>
           <div class="col-meta">${escapeHtml(metaHtml)}</div>
-          <div class="col-raw">${highlightSearchText(e.message, searchQ)}</div>
+          <div class="col-raw">${highlightSearchText(firstLine, searchQ)}${continuationBadge}</div>
         </div>
       `);
     }
@@ -814,8 +978,15 @@
 
   async function parseSingleFileStreaming(file, fileIndex, totalFiles) {
     const parser = createStreamParser({ fileName: file.name });
-    const decoder = new TextDecoder('utf-8');
     const size = file.size;
+    // Detect UTF-16LE/BE from the byte-order mark; default UTF-8.
+    let encoding = 'utf-8';
+    if (size >= 2) {
+      const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+      if (head[0] === 0xff && head[1] === 0xfe) encoding = 'utf-16le';
+      else if (head[0] === 0xfe && head[1] === 0xff) encoding = 'utf-16be';
+    }
+    const decoder = new TextDecoder(encoding);
     let offset = 0;
 
     while (offset < size) {
@@ -925,9 +1096,9 @@
     });
 
     els.btnLoadSample.addEventListener('click', () => {
-      const parsed = parseText(SAMPLE_LOG, { fileName: 'ping_test_router_sample.txt' });
-      loadDataset(parsed, ['ping_test_router_sample.txt'], false);
-      showToast('Đã nạp dữ liệu mẫu theo định dạng log router.');
+      const parsed = parseText(SAMPLE_LOG, { fileName: 'log_sample.txt' });
+      loadDataset(parsed, ['log_sample.txt'], false);
+      showToast('Đã nạp dữ liệu mẫu nhiều định dạng log.');
     });
 
     els.btnReloadFile.addEventListener('click', () => {
@@ -939,13 +1110,13 @@
     els.btnExportTxt.addEventListener('click', () => {
       if (appState.filteredEntries.length === 0) return;
       const content = exportToTxt(appState.filteredEntries);
-      triggerDownload(content, 'filtered_ping_log.txt', 'text/plain;charset=utf-8');
+      triggerDownload(content, 'filtered_log.txt', 'text/plain;charset=utf-8');
     });
 
     els.btnExportCsv.addEventListener('click', () => {
       if (appState.filteredEntries.length === 0) return;
       const content = exportToCsv(appState.filteredEntries);
-      triggerDownload(content, 'filtered_ping_log.csv', 'text/csv;charset=utf-8');
+      triggerDownload(content, 'filtered_log.csv', 'text/csv;charset=utf-8');
     });
 
     // Global Drag & Drop
@@ -1027,11 +1198,13 @@
     // Event type checkboxes & shortcuts
     els.eventTypeChips.addEventListener('change', applyFiltersAndRender);
     els.btnTypeAll.addEventListener('click', () => {
-      setSelectedEventTypes(['reply', 'general_failure', 'timeout', 'unreachable', 'other']);
+      setSelectedEventTypes(
+        (appState.dataset && appState.dataset.types) || TYPE_ORDER
+      );
       applyFiltersAndRender();
     });
     els.btnTypeErrors.addEventListener('click', () => {
-      setSelectedEventTypes(['general_failure', 'timeout', 'unreachable']);
+      setSelectedEventTypes(ERROR_TYPE_LIST);
       applyFiltersAndRender();
     });
     els.btnTypeReply.addEventListener('click', () => {
@@ -1080,6 +1253,10 @@
     });
     els.hostFilter.addEventListener('change', applyFiltersAndRender);
     els.onlyTransitions.addEventListener('change', applyFiltersAndRender);
+    els.onlyBookmarks.addEventListener('change', applyFiltersAndRender);
+    els.btnBookmark.addEventListener('click', toggleBookmarkSelected);
+    els.btnFindNext.addEventListener('click', () => jumpToMatch(1));
+    els.btnFindPrev.addEventListener('click', () => jumpToMatch(-1));
     els.btnResetFilters.addEventListener('click', resetAllFilters);
 
     els.btnResetZoom.addEventListener('click', () => {
@@ -1147,6 +1324,15 @@
       }
       if (!typing && !els.workspace.hidden && ['1', '2', '3'].includes(ev.key)) {
         switchTab(TAB_NAMES[Number(ev.key) - 1]);
+        return;
+      }
+      if (ev.key === 'F3' || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'g')) {
+        ev.preventDefault();
+        jumpToMatch(ev.shiftKey ? -1 : 1);
+        return;
+      }
+      if (!typing && !els.workspace.hidden && ev.key.toLowerCase() === 'b') {
+        toggleBookmarkSelected();
         return;
       }
       if (ev.key === 'Escape' && appState.selectedEntryKey) {

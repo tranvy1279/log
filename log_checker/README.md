@@ -1,17 +1,29 @@
-# Ping Log Checker
+# Log Checker
 
-Ứng dụng đọc, phân tích, lọc khoảng ngày/giờ và lọc sự kiện cho log ping định dạng Windows. Hỗ trợ cả hai định dạng timestamp:
+Ứng dụng đọc, lọc và phân tích file log đa định dạng (giao diện theme đen), phát triển từ Ping Log Checker — tên file thực thi vẫn là `PingLogChecker.exe`. Định dạng được tự nhận diện theo từng dòng, nên một file trộn nhiều định dạng vẫn đọc được:
 
-- `DD-MMM-YY HH:mm:ss.cc - ...` (ví dụ `18-Dec-26 14:51:46.77 - Reply from ...`)
-- `DD/MM/YYYY H:mm:ss,cc - ...` — định dạng ngày giờ Việt Nam của Windows (`%date% %time%` trong batch), giờ có thể 1 chữ số và phần thập phân giây dùng dấu phẩy (ví dụ `19/12/2026  9:18:05,06 - Reply from ...`)
+| Định dạng | Ví dụ |
+|---|---|
+| Ping Windows | `19/12/2026  9:18:05,06 - Reply from 172.17.50.213: bytes=32 time<1ms TTL=128` |
+| JSON Lines | `{"time":"2026-12-20T15:04:05Z","level":"error","msg":"db timeout","service":"api"}` (level số kiểu pino 10–60 cũng được) |
+| logfmt | `level=error ts=1797750000 msg="disk full" app=worker` |
+| Syslog RFC3164 | `Dec 20 15:04:05 myhost sshd[123]: Accepted password` |
+| Syslog RFC5424 | `<131>1 2026-12-20T15:04:05Z myhost myapp 123 ID1 - connection failed` (severity lấy từ PRI) |
+| Apache/Nginx access | `10.0.0.1 - vy [20/Dec/2026:15:04:05 +0700] "GET / HTTP/1.1" 503 1234` (5xx=error, 4xx=warning) |
+| Apache error | `[Sun Dec 20 15:04:05.123456 2026] [error] [client 1.2.3.4] file not found` |
+| Log4j / generic | `2026-12-20 15:04:05,123 INFO [main] com.example.App - started` |
+| Timestamp khác | ISO 8601, `YYYY-MM-DD HH:mm:ss`, `DD/MM/YYYY`, `DD-MM-YYYY`, `MM/DD/YYYY` (chỉ khi không mơ hồ), epoch giây/ms, giờ thuần `HH:mm:ss` |
+| Severity thuần | `ERROR disk full`, `[WARN] low memory` (không cần timestamp) |
+
+Loại sự kiện: `Fatal`, `Error`, `Warning`, `Info`, `Debug` cho log thường; `Reply`, `General failure`, `Timed out`, `Unreachable` cho log ping. Chip lọc loại sự kiện được tạo động theo đúng các loại có trong file. Dòng stack trace (không timestamp, không severity) được gộp vào sự kiện gốc phía trên thay vì bị loại; dòng severity không timestamp kế thừa thời gian của sự kiện trước. Hỗ trợ file `.log .txt .json .jsonl .ndjson .csv .out`, mã hoá UTF-8 và UTF-16 (nhận diện BOM). Định dạng đã nhận diện hiện ở thanh trên cùng.
 
 ## Giao diện & phím tắt
 
-Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự cố** (danh sách đợt lỗi/gián đoạn), **Chi tiết log** (bảng dòng) — mỗi tab đều có nút **← Trở về** để quay lại tab trước. Phím tắt: `1`/`2`/`3` chuyển tab, `Alt+←` trở về, `/` nhảy tới ô tìm kiếm, `Enter` xác nhận tìm kiếm, `Esc` bỏ chọn sự kiện. Nhấn một sự cố sẽ tự chuyển sang tab Tổng quan để xem biểu đồ phóng to; tìm kiếm có nội dung sẽ tự chuyển sang tab Chi tiết log để xem kết quả.
+Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự cố** (danh sách đợt lỗi/gián đoạn), **Chi tiết log** (bảng dòng) — mỗi tab đều có nút **← Trở về** để quay lại tab trước. Phím tắt: `1`/`2`/`3` chuyển tab, `Alt+←` trở về, `/` nhảy tới ô tìm kiếm, `Enter` xác nhận tìm kiếm, `F3`/`Shift+F3` (hoặc `Ctrl+G`) nhảy kết quả tiếp/trước, `B` bookmark sự kiện đã chọn, `Esc` bỏ chọn. Nhấn một sự cố sẽ tự chuyển sang tab Tổng quan để xem biểu đồ phóng to; tìm kiếm có nội dung sẽ tự chuyển sang tab Chi tiết log để xem kết quả.
 
 ## Tính năng chính
 
-- **Đọc log nhanh (hỗ trợ file lớn & gộp nhiều file)**: Kéo thả hoặc chọn một hoặc nhiều file `.txt`/`.log`, tự động nhận diện:
+- **Đọc log nhanh (hỗ trợ file lớn & gộp nhiều file)**: Kéo thả hoặc chọn một hoặc nhiều file, tự động nhận diện định dạng và severity từng dòng; với log ping còn nhận diện:
   - `Reply from ...: bytes=... time=...ms TTL=...` (bao gồm cả `time<1ms`)
   - `General failure.`
   - `Request timed out.`
@@ -21,15 +33,16 @@ Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự 
   - Chọn nhanh (`Toàn bộ`, `15 phút cuối`, `1 giờ cuối`, `6 giờ cuối`, `24 giờ cuối`) và theo từng ngày có trong log
   - Kéo chuột ngang trực tiếp trên biểu đồ để phóng to khoảng thời gian bất kỳ
 - **Lọc sự kiện linh hoạt**:
-  - Bật/tắt từng loại sự kiện (`Reply`, `General failure`, `Request timed out`, `Unreachable`, `Khác`) kèm số lượng theo khoảng thời gian
+  - Bật/tắt từng loại sự kiện có trong file (chip tạo động: `Fatal`/`Error`/`Warning`/`Info`/`Debug`/`Reply`...) kèm số lượng theo khoảng thời gian; lọc thêm theo host/nguồn (logger, app, service)
   - Lọc theo ngưỡng độ trễ (`Từ ms – Đến ms`) để tìm các gói bị lag cao
-  - Tìm kiếm theo IP, nội dung, `#dòng` hoặc biểu thức `/regex/` — gõ xong bấm nút **Tìm** hoặc nhấn **Enter** để xác nhận (nút sáng lên khi có nội dung chưa xác nhận)
+  - Tìm kiếm theo nội dung, `#dòng` hoặc biểu thức `/regex/`; nhiều từ là AND, từ có dấu `-` phía trước là loại trừ (ví dụ `error -healthcheck`). Gõ xong bấm nút **Tìm** hoặc nhấn **Enter** để xác nhận, nút ↑/↓ hoặc `F3` nhảy giữa các kết quả
   - **Trỏ chọn sự kiện**: nhấn vào một điểm trên biểu đồ, một sự cố trong danh sách, hoặc một dòng trong bảng để chọn sự kiện đó — biểu đồ đánh dấu vị trí, bảng nhảy tới đúng dòng và làm nổi bật, thanh "Đã chọn" hiện chi tiết (bấm **Bỏ chọn** hoặc phím **Esc** để huỷ)
   - Chế độ **Chỉ điểm chuyển trạng thái** để xem nhanh các mốc bắt đầu lỗi và lúc hồi phục
+  - **Bookmark**: chọn sự kiện rồi bấm nút **★ Bookmark** hoặc phím `B`; dòng đã đánh dấu hiện ★, bật **★ Chỉ bookmark** để lọc riêng. Bookmark được lưu trong trình duyệt theo tên file + số dòng
 - **Phát hiện sự cố & gián đoạn ghi log**:
-  - Tự động gom nhóm các đợt lỗi liên tiếp (`General failure`, `Request timed out`) và các khoảng trống mất log (logging gap)
+  - Tự động gom nhóm các đợt lỗi liên tiếp (`Fatal`/`Error`/`General failure`/`Timed out`/`Unreachable`) và các khoảng trống mất log (logging gap). Biểu đồ vẽ độ trễ cho log ping, hoặc các làn severity cho log thường
   - Nhấn vào bất kỳ sự cố nào để chọn sự cố đó và phóng to ngay khoảng thời gian của nó
-- **Xuất dữ liệu**: Xuất các dòng đang lọc ra `.txt` hoặc `.csv` (mở trực tiếp trong Excel).
+- **Xuất dữ liệu**: Xuất các dòng đang lọc ra `.txt` hoặc `.csv` (kèm cột Level/Source/Format, mở trực tiếp trong Excel).
 
 ## Cách chạy
 

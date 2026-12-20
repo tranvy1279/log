@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ping Log Checker — Phân tích &amp; lọc log ping router</title>
+  <title>Log Checker — Đọc &amp; phân tích file log</title>
   <link rel="stylesheet" href="styles.css" />
   <script defer src="parser.js"></script>
   <script defer src="analytics.js"></script>
@@ -20,18 +20,19 @@
           </svg>
         </div>
         <div>
-          <h1>Ping Log Checker</h1>
+          <h1>Log Checker</h1>
         </div>
       </div>
 
       <div class="topbar-meta" id="fileMeta" hidden>
         <span class="file-pill" id="fileNameLabel"></span>
         <span class="meta-pill" id="fileRangeLabel"></span>
+        <span class="meta-pill format-pill" id="formatLabel" hidden></span>
         <span class="meta-pill warn" id="unparsedBadge" hidden></span>
       </div>
 
       <div class="topbar-actions">
-        <input type="file" id="fileInput" accept=".txt,.log,text/plain" multiple class="file-input-hidden" />
+        <input type="file" id="fileInput" accept=".log,.txt,.json,.jsonl,.ndjson,.csv,.out,text/plain" multiple class="file-input-hidden" />
         <label for="fileInput" class="btn btn-primary" id="btnPickFile" role="button" tabindex="0">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           Chọn file log
@@ -70,11 +71,12 @@
           </div>
           <h2>Kéo thả file log vào đây hoặc bấm "Chọn file log"</h2>
           <p class="dropzone-desc">
-            Hỗ trợ đọc một hoặc nhiều file log định dạng <code>DD-MMM-YY HH:mm:ss.cc - ...</code> hoặc <code>DD/MM/YYYY H:mm:ss,cc - ...</code> (ngày giờ Việt Nam của Windows), tự động nhận diện độ trễ, <code>General failure</code>, <code>Request timed out</code> và khoảng gián đoạn ghi log.
+            Tự động nhận diện định dạng từng dòng: log ping Windows (<code>DD/MM/YYYY H:mm:ss,cc</code>), <code>JSON Lines</code>, <code>logfmt</code> (key=value), <code>Syslog</code> RFC3164/RFC5424, Apache/Nginx access &amp; error log, Log4j, timestamp ISO/epoch và dòng severity thuần (ERROR/WARN/INFO...). Stack trace nhiều dòng được gộp vào sự kiện gốc. Hỗ trợ UTF-8 và UTF-16.
           </p>
           <pre class="format-preview">19/12/2026  9:18:05,06 - Reply from 172.17.50.213: bytes=32 time&lt;1ms TTL=128
-19/12/2026 10:07:45,69 - Request timed out.
-18-Dec-26 14:54:06.70 - General failure.</pre>
+{"time":"2026-12-20T15:04:05Z","level":"error","msg":"database timeout","service":"api"}
+2026-12-20 15:04:06,123 INFO [main] com.example.App - started
+Dec 20 15:04:07 myhost sshd[123]: Accepted password for vy</pre>
           <div class="dropzone-actions">
             <label for="fileInput" class="btn btn-primary btn-lg" id="btnDropPick" role="button" tabindex="0">Chọn file từ máy tính</label>
             <button type="button" class="btn btn-secondary btn-lg" id="btnLoadSample">Dùng thử dữ liệu mẫu</button>
@@ -133,42 +135,11 @@
                   <button type="button" class="text-link" id="btnTypeReply">Chỉ Reply</button>
                 </div>
               </div>
-              <div class="event-chips" id="eventTypeChips">
-                <label class="event-chip reply">
-                  <input type="checkbox" value="reply" checked />
-                  <span class="dot"></span>
-                  <span class="chip-name">Reply</span>
-                  <span class="chip-count" id="countReply">0</span>
-                </label>
-                <label class="event-chip general_failure">
-                  <input type="checkbox" value="general_failure" checked />
-                  <span class="dot"></span>
-                  <span class="chip-name">General failure</span>
-                  <span class="chip-count" id="countGeneralFailure">0</span>
-                </label>
-                <label class="event-chip timeout">
-                  <input type="checkbox" value="timeout" checked />
-                  <span class="dot"></span>
-                  <span class="chip-name">Request timed out</span>
-                  <span class="chip-count" id="countTimeout">0</span>
-                </label>
-                <label class="event-chip unreachable" id="chipUnreachable">
-                  <input type="checkbox" value="unreachable" checked />
-                  <span class="dot"></span>
-                  <span class="chip-name">Unreachable / Lỗi khác</span>
-                  <span class="chip-count" id="countUnreachable">0</span>
-                </label>
-                <label class="event-chip other" id="chipOther" hidden>
-                  <input type="checkbox" value="other" checked />
-                  <span class="dot"></span>
-                  <span class="chip-name">Khác</span>
-                  <span class="chip-count" id="countOther">0</span>
-                </label>
-              </div>
+              <div class="event-chips" id="eventTypeChips"></div>
             </div>
 
             <div class="filter-group detail-filters-group">
-              <div class="field-label">Độ trễ, Host &amp; Từ khóa</div>
+              <div class="field-label">Độ trễ, Nguồn &amp; Từ khóa</div>
               <div class="detail-controls">
                 <div class="latency-inputs" title="Lọc theo độ trễ ping (ms)">
                   <span>Ping</span>
@@ -178,18 +149,25 @@
                   <span>ms</span>
                 </div>
 
-                <select id="hostFilter" class="select-input" aria-label="Lọc theo địa chỉ Host/IP" hidden>
-                  <option value="all">Tất cả IP</option>
+                <select id="hostFilter" class="select-input" aria-label="Lọc theo host hoặc nguồn (logger/app)" hidden>
+                  <option value="all">Tất cả nguồn</option>
                 </select>
 
                 <div class="search-box">
-                  <input type="search" id="searchInput" placeholder="Tìm IP, nội dung, #dòng hoặc /regex/..." aria-label="Tìm kiếm trong log" />
+                  <input type="search" id="searchInput" placeholder="Tìm nội dung, #dòng, /regex/, -loại trừ..." aria-label="Tìm kiếm trong log" />
                   <button type="button" class="btn btn-primary btn-search" id="btnSearch" title="Xác nhận tìm kiếm (hoặc nhấn Enter)">Tìm</button>
+                  <button type="button" class="btn btn-find" id="btnFindPrev" title="Kết quả trước (Shift+F3)">↑</button>
+                  <button type="button" class="btn btn-find" id="btnFindNext" title="Kết quả tiếp theo (F3)">↓</button>
                 </div>
 
                 <label class="toggle-check" title="Chỉ hiển thị các dòng chuyển trạng thái (ví dụ từ Reply sang Lỗi hoặc sau khoảng gián đoạn)">
                   <input type="checkbox" id="onlyTransitions" />
                   <span>Chỉ điểm chuyển trạng thái</span>
+                </label>
+
+                <label class="toggle-check" title="Chỉ hiển thị các dòng đã bookmark (phím B trên sự kiện đã chọn)">
+                  <input type="checkbox" id="onlyBookmarks" />
+                  <span>★ Chỉ bookmark</span>
                 </label>
 
                 <button type="button" class="btn btn-ghost" id="btnResetFilters">Đặt lại</button>
@@ -203,7 +181,7 @@
           <button type="button" class="tab-btn active" data-tab="overview" title="Phím tắt: 1">Tổng quan</button>
           <button type="button" class="tab-btn" data-tab="incidents" title="Phím tắt: 2">Sự cố <span class="tab-count" id="tabIncidentsCount"></span></button>
           <button type="button" class="tab-btn" data-tab="detail" title="Phím tắt: 3">Chi tiết log <span class="tab-count" id="tabDetailCount"></span></button>
-          <span class="tab-shortcuts">Phím tắt: 1/2/3 chuyển tab • Alt+← trở về • / tìm kiếm • Esc bỏ chọn</span>
+          <span class="tab-shortcuts">Phím tắt: 1/2/3 tab • Alt+← trở về • / tìm • F3 kết quả tiếp • B bookmark • Esc bỏ chọn</span>
         </nav>
 
         <!-- Tab: Tổng quan -->
@@ -221,22 +199,22 @@
             <div class="kpi-sub" id="kpiDuration">—</div>
           </div>
           <div class="kpi-card good">
-            <div class="kpi-label">Thành công (Reply)</div>
+            <div class="kpi-label" id="kpiReplyLabel">Thành công (Reply)</div>
             <div class="kpi-value" id="kpiReply">0</div>
             <div class="kpi-sub" id="kpiAvailability">—</div>
           </div>
           <div class="kpi-card bad">
-            <div class="kpi-label">Mất gói / Lỗi</div>
+            <div class="kpi-label" id="kpiErrorsLabel">Mất gói / Lỗi</div>
             <div class="kpi-value" id="kpiErrors">0</div>
             <div class="kpi-sub" id="kpiErrorBreakdown">—</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Độ trễ TB / P95</div>
+            <div class="kpi-label" id="kpiLatencyLabel">Độ trễ TB / P95</div>
             <div class="kpi-value" id="kpiLatencyAvg">—</div>
             <div class="kpi-sub" id="kpiLatencyMinMax">—</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Jitter TB</div>
+            <div class="kpi-label" id="kpiJitterLabel">Jitter TB</div>
             <div class="kpi-value" id="kpiJitter">—</div>
             <div class="kpi-sub" id="kpiIncidentsCount">0 sự cố</div>
           </div>
@@ -247,7 +225,7 @@
           <div class="panel chart-panel">
             <div class="panel-header">
               <div>
-                <h2>Biểu đồ độ trễ &amp; sự cố theo thời gian</h2>
+                <h2>Biểu đồ sự kiện theo thời gian</h2>
                 <p class="panel-hint">Nhấn vào một điểm để chọn sự kiện • Kéo chuột ngang để phóng to khoảng giờ • Di chuột để xem chi tiết</p>
               </div>
               <div class="chart-actions">
@@ -258,9 +236,10 @@
             <div class="chart-body" id="chartBody">
               <div class="chart-legend">
                 <span><i class="leg-dot reply"></i>Reply (ms)</span>
-                <span><i class="leg-dot failure"></i>General failure</span>
-                <span><i class="leg-dot timeout"></i>Request timed out</span>
-                <span><i class="leg-dot unreachable"></i>Unreachable</span>
+                <span><i class="leg-dot fatal"></i>Fatal</span>
+                <span><i class="leg-dot error"></i>Error / General failure</span>
+                <span><i class="leg-dot warning"></i>Warning / Timed out</span>
+                <span><i class="leg-dot info"></i>Info</span>
                 <span><i class="leg-dot gap"></i>Gián đoạn ghi log</span>
               </div>
               <div class="canvas-wrap">
@@ -270,6 +249,7 @@
               <div class="selected-event-bar" id="selectedEventBar" hidden>
                 <span class="selected-event-label">Đã chọn:</span>
                 <span class="selected-event-text" id="selectedEventText"></span>
+                <button type="button" class="btn btn-xs" id="btnBookmark" title="Bookmark sự kiện đã chọn (phím B)">★ Bookmark</button>
                 <button type="button" class="btn btn-xs" id="btnGoDetail">Tới dòng log</button>
                 <button type="button" class="btn btn-xs btn-ghost" id="btnClearSelection">Bỏ chọn</button>
               </div>
@@ -320,9 +300,9 @@
               <div class="col-line">#Dòng</div>
               <div class="col-time">Thời gian</div>
               <div class="col-event">Sự kiện</div>
-              <div class="col-host">Host / IP</div>
+              <div class="col-host">Host / Nguồn</div>
               <div class="col-latency">Độ trễ</div>
-              <div class="col-meta">Bytes / TTL</div>
+              <div class="col-meta">Level / Format</div>
               <div class="col-raw">Nội dung log</div>
             </div>
 

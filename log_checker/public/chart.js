@@ -52,6 +52,25 @@
     };
 
     let hoverX = null;
+
+    // Marker colors readable on the black theme.
+    const TYPE_RGB = {
+      fatal: '248, 113, 113',
+      error: '239, 68, 68',
+      general_failure: '239, 68, 68',
+      timeout: '245, 158, 11',
+      warning: '251, 191, 36',
+      unreachable: '192, 132, 252',
+      reply: '34, 197, 94',
+      info: '56, 189, 248',
+      debug: '148, 163, 184',
+      other: '163, 163, 163',
+    };
+    const SEVERITY_LANE = {
+      fatal: 0.08, error: 0.22, general_failure: 0.22, unreachable: 0.3,
+      timeout: 0.38, warning: 0.48, reply: 0.62, info: 0.72,
+      other: 0.84, debug: 0.92,
+    };
     let selectedEntry = null;
 
     function getDims() {
@@ -114,6 +133,9 @@
         minMs,
         maxMs,
         maxLatency: paddedMax,
+        hasLatency: entries.some(
+          (e) => e.type === 'reply' && e.latencyMs !== null
+        ),
       };
       render();
     }
@@ -130,15 +152,15 @@
       for (let i = 0; i <= ticks; i += 1) {
         const val = Math.round((state.maxLatency / ticks) * i);
         const y = Math.round(plotTop + plotHeight - (plotHeight / ticks) * i) + 0.5;
-        ctx.strokeStyle = 'rgba(100, 116, 139, 0.20)';
+        ctx.strokeStyle = 'rgba(163, 163, 163, 0.18)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(plotLeft, y);
         ctx.lineTo(plotLeft + plotWidth, y);
         ctx.stroke();
 
-        ctx.fillStyle = '#64748b';
-        ctx.fillText(`${val}ms`, plotLeft - 7, y);
+        ctx.fillStyle = '#a3a3a3';
+        if (state.hasLatency) ctx.fillText(`${val}ms`, plotLeft - 7, y);
       }
 
       // Vertical time axis labels
@@ -149,13 +171,13 @@
       for (let i = 0; i <= xTicks; i += 1) {
         const t = state.minMs + (span / xTicks) * i;
         const x = Math.round(plotLeft + (plotWidth / xTicks) * i) + 0.5;
-        ctx.strokeStyle = 'rgba(100, 116, 139, 0.14)';
+        ctx.strokeStyle = 'rgba(163, 163, 163, 0.12)';
         ctx.beginPath();
         ctx.moveTo(x, plotTop);
         ctx.lineTo(x, plotTop + plotHeight);
         ctx.stroke();
 
-        ctx.fillStyle = '#64748b';
+        ctx.fillStyle = '#a3a3a3';
         if (i === 0) ctx.textAlign = 'left';
         else if (i === xTicks) ctx.textAlign = 'right';
         else ctx.textAlign = 'center';
@@ -170,7 +192,7 @@
         const x2 = Math.min(plotLeft + plotWidth, timeToX(g.endMs, plotLeft, plotWidth));
         if (x2 <= x1) continue;
 
-        ctx.fillStyle = 'rgba(100, 116, 139, 0.16)';
+        ctx.fillStyle = 'rgba(163, 163, 163, 0.14)';
         ctx.fillRect(x1, plotTop, Math.max(2, x2 - x1), plotHeight);
 
         ctx.save();
@@ -197,29 +219,36 @@
 
       const denseMode = entries.length > plotWidth * 1.4;
 
-      // Error vertical markers first
+      // Error/warning vertical markers first
+      const MARKER_TYPES = new Set([
+        'fatal', 'error', 'general_failure', 'timeout', 'unreachable', 'warning',
+      ]);
       for (let i = 0; i < entries.length; i += 1) {
         const e = entries[i];
-        if (e.type === 'reply' || e.type === 'other') continue;
+        if (!MARKER_TYPES.has(e.type)) continue;
         const x = timeToX(e.timestampMs, plotLeft, plotWidth);
         const alpha = isDimmed(e.type) ? 0.15 : 0.72;
-        if (e.type === 'general_failure') {
-          ctx.fillStyle = `rgba(239, 68, 68, ${alpha * 0.25})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, plotHeight);
-          ctx.fillStyle = `rgba(239, 68, 68, ${alpha})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, 7);
-          ctx.fillRect(x - 1.5, plotTop + plotHeight - 7, 3, 7);
-        } else if (e.type === 'timeout') {
-          ctx.fillStyle = `rgba(245, 158, 11, ${alpha * 0.25})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, plotHeight);
-          ctx.fillStyle = `rgba(245, 158, 11, ${alpha})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, 7);
-          ctx.fillRect(x - 1.5, plotTop + plotHeight - 7, 3, 7);
-        } else if (e.type === 'unreachable') {
-          ctx.fillStyle = `rgba(168, 85, 247, ${alpha * 0.25})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, plotHeight);
-          ctx.fillStyle = `rgba(168, 85, 247, ${alpha})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, 7);
+        const rgb = TYPE_RGB[e.type] || TYPE_RGB.other;
+        ctx.fillStyle = `rgba(${rgb}, ${alpha * 0.25})`;
+        ctx.fillRect(x - 1.5, plotTop, 3, plotHeight);
+        ctx.fillStyle = `rgba(${rgb}, ${alpha})`;
+        ctx.fillRect(x - 1.5, plotTop, 3, 7);
+        ctx.fillRect(x - 1.5, plotTop + plotHeight - 7, 3, 7);
+      }
+
+      // Without ping latency, plot every event on a severity lane so
+      // generic logs still get a readable timeline.
+      if (!state.hasLatency) {
+        for (let i = 0; i < entries.length; i += 1) {
+          const e = entries[i];
+          const x = timeToX(e.timestampMs, plotLeft, plotWidth);
+          const lane = SEVERITY_LANE[e.type] ?? 0.84;
+          const y = plotTop + lane * plotHeight;
+          const alpha = isDimmed(e.type) ? 0.15 : 0.9;
+          ctx.fillStyle = `rgba(${TYPE_RGB[e.type] || TYPE_RGB.other}, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(x, y, entries.length < 400 ? 2.6 : 1.8, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
 
@@ -227,7 +256,7 @@
 
       if (!denseMode) {
         // Connected polyline for continuous reply segments
-        ctx.strokeStyle = `rgba(21, 128, 61, ${replyAlpha * 0.75})`;
+        ctx.strokeStyle = `rgba(34, 197, 94, ${replyAlpha * 0.75})`;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         let drawingSegment = false;
@@ -264,7 +293,7 @@
               ? `rgba(239, 68, 68, ${replyAlpha})`
               : e.latencyMs >= 30
               ? `rgba(245, 158, 11, ${replyAlpha})`
-              : `rgba(21, 128, 61, ${replyAlpha})`;
+              : `rgba(34, 197, 94, ${replyAlpha})`;
           ctx.beginPath();
           ctx.arc(x, y, entries.length < 180 ? 2.7 : 1.9, 0, Math.PI * 2);
           ctx.fill();
@@ -293,7 +322,7 @@
         }
 
         // Min-max range band
-        ctx.fillStyle = `rgba(21, 128, 61, ${replyAlpha * 0.28})`;
+        ctx.fillStyle = `rgba(34, 197, 94, ${replyAlpha * 0.28})`;
         for (let px = 0; px < pxCount; px += 1) {
           const b = buckets[px];
           if (!b) continue;
@@ -303,7 +332,7 @@
         }
 
         // Average line
-        ctx.strokeStyle = `rgba(21, 128, 61, ${replyAlpha})`;
+        ctx.strokeStyle = `rgba(34, 197, 94, ${replyAlpha})`;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         let active = false;
@@ -333,7 +362,7 @@
       if (x < plotLeft || x > plotLeft + plotWidth) return;
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(37, 99, 235, 0.95)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(x + 0.5, plotTop);
@@ -346,9 +375,9 @@
           : plotTop + 10;
       ctx.beginPath();
       ctx.arc(x, y, 6, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(37, 99, 235, 0.22)';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
       ctx.fill();
-      ctx.strokeStyle = '#2563eb';
+      ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.beginPath();
@@ -362,15 +391,15 @@
       if (dragState.active) {
         const x1 = Math.max(plotLeft, Math.min(dragState.startX, dragState.currentX));
         const x2 = Math.min(plotLeft + plotWidth, Math.max(dragState.startX, dragState.currentX));
-        ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
         ctx.fillRect(x1, plotTop, x2 - x1, plotHeight);
-        ctx.strokeStyle = 'rgba(37, 99, 235, 0.85)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
         ctx.lineWidth = 1;
         ctx.strokeRect(x1 + 0.5, plotTop + 0.5, Math.max(1, x2 - x1), plotHeight - 1);
       } else if (hoverX !== null && hoverX >= plotLeft && hoverX <= plotLeft + plotWidth) {
         ctx.save();
         ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+        ctx.strokeStyle = 'rgba(245, 245, 245, 0.5)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(hoverX + 0.5, plotTop);
@@ -481,7 +510,7 @@
 
       drawGrid(width, height, plotLeft, plotTop, plotWidth, plotHeight);
       if (state.entries.length === 0) {
-        ctx.fillStyle = '#64748b';
+        ctx.fillStyle = '#a3a3a3';
         ctx.font = '13px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
