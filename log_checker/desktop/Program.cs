@@ -28,6 +28,28 @@ namespace PingLogCheckerApp
         private static readonly ManualResetEventSlim ShutdownEvent = new ManualResetEventSlim(false);
         private static readonly object TimerLock = new object();
 
+        // Diagnostics: append errors to %LOCALAPPDATA%\PingLogChecker\server.log
+        // so a failing launch leaves evidence instead of a silent reset.
+        private static void LogError(string where, Exception ex)
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "PingLogChecker"
+                );
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(
+                    Path.Combine(dir, "server.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + where + "] " +
+                    (ex == null ? "" : ex.ToString()) + Environment.NewLine
+                );
+            }
+            catch
+            {
+            }
+        }
+
         private static System.Threading.Timer _idleShutdownTimer;
         private static System.Threading.Timer _startupTimeoutTimer;
         private static int _activeClients = 0;
@@ -39,6 +61,10 @@ namespace PingLogCheckerApp
         [STAThread]
         private static int Main(string[] args)
         {
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+            {
+                LogError("UnhandledException", e.ExceptionObject as Exception);
+            };
             int requestedPort = 0;
             for (int i = 0; i < args.Length; i++)
             {
@@ -336,8 +362,9 @@ namespace PingLogCheckerApp
                     ServeEmbeddedResource(stream, resourceName, mimeType, method == "HEAD");
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                LogError("HandleClient", ex);
             }
         }
 
