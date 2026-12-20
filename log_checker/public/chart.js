@@ -130,14 +130,14 @@
       for (let i = 0; i <= ticks; i += 1) {
         const val = Math.round((state.maxLatency / ticks) * i);
         const y = Math.round(plotTop + plotHeight - (plotHeight / ticks) * i) + 0.5;
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.20)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(plotLeft, y);
         ctx.lineTo(plotLeft + plotWidth, y);
         ctx.stroke();
 
-        ctx.fillStyle = '#94a3b8';
+        ctx.fillStyle = '#64748b';
         ctx.fillText(`${val}ms`, plotLeft - 7, y);
       }
 
@@ -149,13 +149,13 @@
       for (let i = 0; i <= xTicks; i += 1) {
         const t = state.minMs + (span / xTicks) * i;
         const x = Math.round(plotLeft + (plotWidth / xTicks) * i) + 0.5;
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.14)';
         ctx.beginPath();
         ctx.moveTo(x, plotTop);
         ctx.lineTo(x, plotTop + plotHeight);
         ctx.stroke();
 
-        ctx.fillStyle = '#94a3b8';
+        ctx.fillStyle = '#64748b';
         if (i === 0) ctx.textAlign = 'left';
         else if (i === xTicks) ctx.textAlign = 'right';
         else ctx.textAlign = 'center';
@@ -227,7 +227,7 @@
 
       if (!denseMode) {
         // Connected polyline for continuous reply segments
-        ctx.strokeStyle = `rgba(34, 197, 94, ${replyAlpha * 0.75})`;
+        ctx.strokeStyle = `rgba(21, 128, 61, ${replyAlpha * 0.75})`;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         let drawingSegment = false;
@@ -264,7 +264,7 @@
               ? `rgba(239, 68, 68, ${replyAlpha})`
               : e.latencyMs >= 30
               ? `rgba(245, 158, 11, ${replyAlpha})`
-              : `rgba(34, 197, 94, ${replyAlpha})`;
+              : `rgba(21, 128, 61, ${replyAlpha})`;
           ctx.beginPath();
           ctx.arc(x, y, entries.length < 180 ? 2.7 : 1.9, 0, Math.PI * 2);
           ctx.fill();
@@ -293,7 +293,7 @@
         }
 
         // Min-max range band
-        ctx.fillStyle = `rgba(34, 197, 94, ${replyAlpha * 0.28})`;
+        ctx.fillStyle = `rgba(21, 128, 61, ${replyAlpha * 0.28})`;
         for (let px = 0; px < pxCount; px += 1) {
           const b = buckets[px];
           if (!b) continue;
@@ -303,7 +303,7 @@
         }
 
         // Average line
-        ctx.strokeStyle = `rgba(34, 197, 94, ${replyAlpha})`;
+        ctx.strokeStyle = `rgba(21, 128, 61, ${replyAlpha})`;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         let active = false;
@@ -333,7 +333,7 @@
       if (x < plotLeft || x > plotLeft + plotWidth) return;
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+      ctx.strokeStyle = 'rgba(37, 99, 235, 0.95)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(x + 0.5, plotTop);
@@ -346,14 +346,14 @@
           : plotTop + 10;
       ctx.beginPath();
       ctx.arc(x, y, 6, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.22)';
       ctx.fill();
-      ctx.strokeStyle = '#38bdf8';
+      ctx.strokeStyle = '#2563eb';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(x, y, 2, 0, Math.PI * 2);
-      ctx.fillStyle = '#e0f2fe';
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.restore();
     }
@@ -362,15 +362,15 @@
       if (dragState.active) {
         const x1 = Math.max(plotLeft, Math.min(dragState.startX, dragState.currentX));
         const x2 = Math.min(plotLeft + plotWidth, Math.max(dragState.startX, dragState.currentX));
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
         ctx.fillRect(x1, plotTop, x2 - x1, plotHeight);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.85)';
         ctx.lineWidth = 1;
         ctx.strokeRect(x1 + 0.5, plotTop + 0.5, Math.max(1, x2 - x1), plotHeight - 1);
       } else if (hoverX !== null && hoverX >= plotLeft && hoverX <= plotLeft + plotWidth) {
         ctx.save();
         ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+        ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(hoverX + 0.5, plotTop);

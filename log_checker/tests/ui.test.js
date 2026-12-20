@@ -37,3 +37,15 @@ test('events can be pointed at and selected from chart, incidents, and table', (
   assert.match(appJs, /selectedIncidentKey/);
   assert.match(appJs, /rowClasses\.push\('selected'\)/);
 });
+
+test('workspace is split into tabs, each with a back button', () => {
+  for (const tab of ['overview', 'incidents', 'detail']) {
+    assert.match(html, new RegExp(`data-tab="${tab}"`));
+    assert.match(html, new RegExp(`id="tab-${tab}"`));
+  }
+  assert.equal((html.match(/data-back/g) || []).length, 3);
+  assert.match(appJs, /function switchTab\(name, options\)/);
+  assert.match(appJs, /function goBackTab\(\)/);
+  assert.match(appJs, /ev\.altKey && ev\.key === 'ArrowLeft'/);
+  assert.match(appJs, /\['1', '2', '3'\]\.includes\(ev\.key\)/);
+});

@@ -149,6 +149,9 @@
     selectedEventBar: document.getElementById('selectedEventBar'),
     selectedEventText: document.getElementById('selectedEventText'),
     btnClearSelection: document.getElementById('btnClearSelection'),
+    btnGoDetail: document.getElementById('btnGoDetail'),
+    tabIncidentsCount: document.getElementById('tabIncidentsCount'),
+    tabDetailCount: document.getElementById('tabDetailCount'),
 
     incidentsSummary: document.getElementById('incidentsSummary'),
     incidentsList: document.getElementById('incidentsList'),
@@ -177,6 +180,8 @@
     appliedSearch: '',
     selectedEntryKey: null,
     selectedIncidentKey: null,
+    activeTab: 'overview',
+    tabHistory: [],
     chartCollapsed: false,
     dragDepth: 0,
     toastTimer: null,
@@ -255,6 +260,48 @@
     appState.appliedSearch = els.searchInput.value;
     updateSearchPending();
     applyFiltersAndRender();
+    if (appState.appliedSearch.trim()) {
+      switchTab('detail');
+    }
+  }
+
+  const TAB_NAMES = ['overview', 'incidents', 'detail'];
+
+  function switchTab(name, options) {
+    if (!TAB_NAMES.includes(name)) return;
+    const pushHistory = !options || options.pushHistory !== false;
+    if (name !== appState.activeTab && pushHistory) {
+      appState.tabHistory.push(appState.activeTab);
+    }
+    appState.activeTab = name;
+    for (const tabName of TAB_NAMES) {
+      document.getElementById(`tab-${tabName}`).hidden = tabName !== name;
+    }
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === name);
+    });
+    updateBackButtons();
+    if (name === 'overview') {
+      requestAnimationFrame(() => chart.render());
+    } else if (name === 'detail') {
+      renderVirtualRows();
+    }
+  }
+
+  function goBackTab() {
+    const prev = appState.tabHistory.pop();
+    if (!prev) return;
+    switchTab(prev, { pushHistory: false });
+  }
+
+  function updateBackButtons() {
+    const hasHistory = appState.tabHistory.length > 0;
+    document.querySelectorAll('[data-back]').forEach((btn) => {
+      btn.disabled = !hasHistory;
+      btn.title = hasHistory
+        ? 'Trở về tab trước (Alt+←)'
+        : 'Chưa có tab trước để trở về';
+    });
   }
 
   function showToast(msg) {
@@ -503,6 +550,8 @@
     appState.selectedIncidentKey = null;
     chart.setSelected(null);
     els.selectedEventBar.hidden = true;
+    appState.tabHistory = [];
+    switchTab('overview', { pushHistory: false });
     updateSearchPending();
     els.onlyTransitions.checked = false;
     updatePresetHighlight();
@@ -596,6 +645,8 @@
     els.kpiJitter.textContent =
       stats.jitterMs !== null ? `${stats.jitterMs.toFixed(2)} ms` : '—';
     els.kpiIncidentsCount.textContent = `${incidents.outages.length} đợt mất kết nối • ${incidents.gaps.length} gián đoạn log`;
+    const incidentTotal = incidents.outages.length + incidents.gaps.length;
+    els.tabIncidentsCount.textContent = incidentTotal > 0 ? `(${formatNumber(incidentTotal)})` : '';
   }
 
   function renderIncidents(incidents) {
@@ -657,6 +708,7 @@
         setTimeRange(inc.startMs - padMs, inc.endMs + padMs, true);
         updatePresetHighlight();
         applyFiltersAndRender();
+        switchTab('overview');
         const firstEntry = appState.timeSlice.find(
           (e) => e.timestampMs >= inc.startMs
         );
@@ -673,6 +725,7 @@
     const filteredCount = appState.filteredEntries.length;
     const sliceCount = appState.timeSlice.length;
     els.matchCountBadge.textContent = `${formatNumber(filteredCount)} / ${formatNumber(sliceCount)} dòng`;
+    els.tabDetailCount.textContent = `(${formatNumber(filteredCount)})`;
     const canExport = filteredCount > 0;
     els.btnExportTxt.disabled = !canExport;
     els.btnExportCsv.disabled = !canExport;
@@ -1005,6 +1058,26 @@
     });
     els.btnSearch.addEventListener('click', applySearch);
     els.btnClearSelection.addEventListener('click', clearSelection);
+    els.btnGoDetail.addEventListener('click', () => {
+      switchTab('detail');
+      const idx = appState.filteredEntries.findIndex(
+        (e) => entryKey(e) === appState.selectedEntryKey
+      );
+      if (idx >= 0) {
+        const viewportHeight = els.logViewport.clientHeight || 460;
+        els.logViewport.scrollTop = Math.max(
+          0,
+          idx * ROW_HEIGHT - Math.floor(viewportHeight / 2)
+        );
+        renderVirtualRows();
+      }
+    });
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    document.querySelectorAll('[data-back]').forEach((btn) => {
+      btn.addEventListener('click', goBackTab);
+    });
     els.hostFilter.addEventListener('change', applyFiltersAndRender);
     els.onlyTransitions.addEventListener('change', applyFiltersAndRender);
     els.btnResetFilters.addEventListener('click', resetAllFilters);
@@ -1064,6 +1137,18 @@
 
     // Keyboard shortcut '/' to focus search
     window.addEventListener('keydown', (ev) => {
+      const typing =
+        document.activeElement &&
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+      if (ev.altKey && ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        goBackTab();
+        return;
+      }
+      if (!typing && !els.workspace.hidden && ['1', '2', '3'].includes(ev.key)) {
+        switchTab(TAB_NAMES[Number(ev.key) - 1]);
+        return;
+      }
       if (ev.key === 'Escape' && appState.selectedEntryKey) {
         clearSelection();
         return;

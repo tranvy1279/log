@@ -5,6 +5,10 @@
 - `DD-MMM-YY HH:mm:ss.cc - ...` (ví dụ `18-Dec-26 14:51:46.77 - Reply from ...`)
 - `DD/MM/YYYY H:mm:ss,cc - ...` — định dạng ngày giờ Việt Nam của Windows (`%date% %time%` trong batch), giờ có thể 1 chữ số và phần thập phân giây dùng dấu phẩy (ví dụ `19/12/2026  9:18:05,06 - Reply from ...`)
 
+## Giao diện & phím tắt
+
+Giao diện chia 3 tab — **Tổng quan** (thống kê + biểu đồ), **Sự cố** (danh sách đợt lỗi/gián đoạn), **Chi tiết log** (bảng dòng) — mỗi tab đều có nút **← Trở về** để quay lại tab trước. Phím tắt: `1`/`2`/`3` chuyển tab, `Alt+←` trở về, `/` nhảy tới ô tìm kiếm, `Enter` xác nhận tìm kiếm, `Esc` bỏ chọn sự kiện. Nhấn một sự cố sẽ tự chuyển sang tab Tổng quan để xem biểu đồ phóng to; tìm kiếm có nội dung sẽ tự chuyển sang tab Chi tiết log để xem kết quả.
+
 ## Tính năng chính
 
 - **Đọc log nhanh (hỗ trợ file lớn & gộp nhiều file)**: Kéo thả hoặc chọn một hoặc nhiều file `.txt`/`.log`, tự động nhận diện:

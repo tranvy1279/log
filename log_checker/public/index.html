@@ -21,7 +21,6 @@
         </div>
         <div>
           <h1>Ping Log Checker</h1>
-          <p class="brand-sub">Trình đọc, lọc khoảng ngày giờ &amp; phân tích sự kiện ping router</p>
         </div>
       </div>
 
@@ -199,6 +198,21 @@
           </div>
         </section>
 
+        <!-- Tabs -->
+        <nav class="tab-bar" aria-label="Chuyển tab">
+          <button type="button" class="tab-btn active" data-tab="overview" title="Phím tắt: 1">Tổng quan</button>
+          <button type="button" class="tab-btn" data-tab="incidents" title="Phím tắt: 2">Sự cố <span class="tab-count" id="tabIncidentsCount"></span></button>
+          <button type="button" class="tab-btn" data-tab="detail" title="Phím tắt: 3">Chi tiết log <span class="tab-count" id="tabDetailCount"></span></button>
+          <span class="tab-shortcuts">Phím tắt: 1/2/3 chuyển tab • Alt+← trở về • / tìm kiếm • Esc bỏ chọn</span>
+        </nav>
+
+        <!-- Tab: Tổng quan -->
+        <section class="tab-panel" id="tab-overview">
+          <div class="tab-head">
+            <button type="button" class="btn btn-back" data-back title="Trở về tab trước (Alt+←)">← Trở về</button>
+            <h2>Tổng quan</h2>
+          </div>
+
         <!-- KPI Summary Cards -->
         <section class="kpi-grid" aria-label="Thống kê trong khoảng thời gian đã chọn">
           <div class="kpi-card">
@@ -256,11 +270,20 @@
               <div class="selected-event-bar" id="selectedEventBar" hidden>
                 <span class="selected-event-label">Đã chọn:</span>
                 <span class="selected-event-text" id="selectedEventText"></span>
+                <button type="button" class="btn btn-xs" id="btnGoDetail">Tới dòng log</button>
                 <button type="button" class="btn btn-xs btn-ghost" id="btnClearSelection">Bỏ chọn</button>
               </div>
             </div>
           </div>
+        </section>
+        </section>
 
+        <!-- Tab: Sự cố -->
+        <section class="tab-panel" id="tab-incidents" hidden>
+          <div class="tab-head">
+            <button type="button" class="btn btn-back" data-back title="Trở về tab trước (Alt+←)">← Trở về</button>
+            <h2>Sự cố &amp; gián đoạn</h2>
+          </div>
           <aside class="panel incidents-panel">
             <div class="panel-header">
               <div>
@@ -271,6 +294,13 @@
             <div class="incidents-list" id="incidentsList"></div>
           </aside>
         </section>
+
+        <!-- Tab: Chi tiết log -->
+        <section class="tab-panel" id="tab-detail" hidden>
+          <div class="tab-head">
+            <button type="button" class="btn btn-back" data-back title="Trở về tab trước (Alt+←)">← Trở về</button>
+            <h2>Chi tiết log</h2>
+          </div>
 
         <!-- Virtualized Log Table -->
         <section class="panel table-panel" aria-label="Bảng chi tiết log">
@@ -305,6 +335,7 @@
               </div>
             </div>
           </div>
+        </section>
         </section>
       </div>
     </main>
