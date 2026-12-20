@@ -1,6 +1,9 @@
 # Ping Log Checker
 
-Ứng dụng đọc, phân tích, lọc khoảng ngày/giờ và lọc sự kiện cho log ping router định dạng Windows (`DD-MMM-YY HH:mm:ss.cc - ...`).
+Ứng dụng đọc, phân tích, lọc khoảng ngày/giờ và lọc sự kiện cho log ping định dạng Windows. Hỗ trợ cả hai định dạng timestamp:
+
+- `DD-MMM-YY HH:mm:ss.cc - ...` (ví dụ `18-Dec-26 14:51:46.77 - Reply from ...`)
+- `DD/MM/YYYY H:mm:ss,cc - ...` — định dạng ngày giờ Việt Nam của Windows (`%date% %time%` trong batch), giờ có thể 1 chữ số và phần thập phân giây dùng dấu phẩy (ví dụ `19/12/2026  9:18:05,06 - Reply from ...`)
 
 ## Tính năng chính
 

@@ -71,11 +71,11 @@
           </div>
           <h2>Kéo thả file log vào đây hoặc bấm "Chọn file log"</h2>
           <p class="dropzone-desc">
-            Hỗ trợ đọc một hoặc nhiều file log định dạng <code>DD-MMM-YY HH:mm:ss.cc - ...</code>, tự động nhận diện độ trễ, <code>General failure</code>, <code>Request timed out</code> và khoảng gián đoạn ghi log.
+            Hỗ trợ đọc một hoặc nhiều file log định dạng <code>DD-MMM-YY HH:mm:ss.cc - ...</code> hoặc <code>DD/MM/YYYY H:mm:ss,cc - ...</code> (ngày giờ Việt Nam của Windows), tự động nhận diện độ trễ, <code>General failure</code>, <code>Request timed out</code> và khoảng gián đoạn ghi log.
           </p>
-          <pre class="format-preview">18-Dec-26 14:51:46.77 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64
-18-Dec-26 14:54:06.70 - General failure.
-18-Dec-26 14:54:39.50 - Request timed out.</pre>
+          <pre class="format-preview">19/12/2026  9:18:05,06 - Reply from 172.17.50.213: bytes=32 time&lt;1ms TTL=128
+19/12/2026 10:07:45,69 - Request timed out.
+18-Dec-26 14:54:06.70 - General failure.</pre>
           <div class="dropzone-actions">
             <label for="fileInput" class="btn btn-primary btn-lg" id="btnDropPick" role="button" tabindex="0">Chọn file từ máy tính</label>
             <button type="button" class="btn btn-secondary btn-lg" id="btnLoadSample">Dùng thử dữ liệu mẫu</button>

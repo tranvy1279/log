@@ -52,7 +52,10 @@ function launchExe(args) {
   });
 }
 
-test('PingLogChecker.exe serves embedded assets, initial log, and shuts down cleanly', async () => {
+const exeTest = process.platform === 'win32' ? test : test.skip;
+
+// The bundled .exe is a Windows binary; skip (do not fail) elsewhere.
+exeTest('PingLogChecker.exe serves embedded assets, initial log, and shuts down cleanly', async () => {
   assert.equal(fs.existsSync(EXE_PATH), true, 'PingLogChecker.exe should exist');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ping-exe-test-'));
@@ -104,7 +107,7 @@ test('PingLogChecker.exe serves embedded assets, initial log, and shuts down cle
   }
 });
 
-test('PingLogChecker.exe auto-exits cleanly after keepalive client disconnects', async () => {
+exeTest('PingLogChecker.exe auto-exits cleanly after keepalive client disconnects', async () => {
   const { child, baseUrl } = await launchExe(['--no-browser', '--port', '0']);
   const controller = new AbortController();
   try {

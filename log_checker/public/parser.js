@@ -33,11 +33,18 @@
   // Matches primary Windows log timestamp format:
   // "18-Dec-26 14:51:46.77 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64"
   const PRIMARY_LINE_RE =
-    /^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})\s+(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?\s+-\s+(.*)$/;
+    /^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})\s+(\d{1,2}):(\d{2}):(\d{2})(?:[.,](\d+))?\s+-\s+(.*)$/;
+
+  // Vietnamese Windows locale format (%date% %time% in batch scripts):
+  // "19/12/2026  9:18:05,06 - Reply from 172.17.50.213: bytes=32 time<1ms TTL=128"
+  // Day/month/year, hour may be space-padded to one digit, fractional
+  // seconds use a comma. Day comes first: "19/12" cannot be month/day.
+  const SLASH_LINE_RE =
+    /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2}):(\d{2}):(\d{2})(?:[.,](\d+))?\s+-\s+(.*)$/;
 
   // Fallback ISO timestamp format: "2026-12-18 14:51:46.770 - ..."
   const ISO_LINE_RE =
-    /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?\s+-\s+(.*)$/;
+    /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{1,2}):(\d{2}):(\d{2})(?:[.,](\d+))?\s+-\s+(.*)$/;
 
   const REPLY_RE = /^Reply from\s+(.+?):\s+(.*)$/i;
   const BYTES_RE = /\bbytes=(\d+)\b/i;
@@ -201,18 +208,32 @@
       rawTimestamp = cleanLine.slice(0, cleanLine.indexOf(' - '));
       message = primaryMatch[8].trim();
     } else {
-      const isoMatch = ISO_LINE_RE.exec(cleanLine);
-      if (isoMatch) {
-        const year = Number(isoMatch[1]);
-        const monthIdx = Number(isoMatch[2]) - 1;
-        const day = Number(isoMatch[3]);
-        const hour = Number(isoMatch[4]);
-        const minute = Number(isoMatch[5]);
-        const second = Number(isoMatch[6]);
-        const ms = normalizeMillis(isoMatch[7]);
+      const slashMatch = SLASH_LINE_RE.exec(cleanLine);
+      if (slashMatch) {
+        const day = Number(slashMatch[1]);
+        const monthIdx = Number(slashMatch[2]) - 1;
+        const year = normalizeYear(slashMatch[3]);
+        const hour = Number(slashMatch[4]);
+        const minute = Number(slashMatch[5]);
+        const second = Number(slashMatch[6]);
+        const ms = normalizeMillis(slashMatch[7]);
         timestampMs = buildLocalTimestamp(year, monthIdx, day, hour, minute, second, ms);
         rawTimestamp = cleanLine.slice(0, cleanLine.indexOf(' - '));
-        message = isoMatch[8].trim();
+        message = slashMatch[8].trim();
+      } else {
+        const isoMatch = ISO_LINE_RE.exec(cleanLine);
+        if (isoMatch) {
+          const year = Number(isoMatch[1]);
+          const monthIdx = Number(isoMatch[2]) - 1;
+          const day = Number(isoMatch[3]);
+          const hour = Number(isoMatch[4]);
+          const minute = Number(isoMatch[5]);
+          const second = Number(isoMatch[6]);
+          const ms = normalizeMillis(isoMatch[7]);
+          timestampMs = buildLocalTimestamp(year, monthIdx, day, hour, minute, second, ms);
+          rawTimestamp = cleanLine.slice(0, cleanLine.indexOf(' - '));
+          message = isoMatch[8].trim();
+        }
       }
     }
 

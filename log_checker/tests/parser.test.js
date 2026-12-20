@@ -124,6 +124,56 @@ test('merges multiple days/files in chronological order', () => {
   assert.deepEqual(merged.hosts, ['192.168.1.1', '8.8.8.8']);
 });
 
+test('parses Vietnamese Windows locale format (DD/MM/YYYY, comma fraction)', () => {
+  // Real lines from the Mosaiq ping logs in "log test/": day/month/year,
+  // space-padded single-digit hour, comma before hundredths of a second.
+  const reply = parseLine(
+    '19/12/2026  9:18:05,06 - Reply from 172.17.50.213: bytes=32 time<1ms TTL=128',
+    1
+  );
+  assert.ok(reply);
+  assert.equal(reply.type, EVENT_TYPES.REPLY);
+  assert.equal(reply.host, '172.17.50.213');
+  assert.equal(reply.isSubMs, true);
+  assert.equal(reply.ttl, 128);
+  const dt = new Date(reply.timestampMs);
+  assert.equal(dt.getFullYear(), 2026);
+  assert.equal(dt.getMonth(), 11); // December: 19/12 is day/month, not month/day
+  assert.equal(dt.getDate(), 19);
+  assert.equal(dt.getHours(), 9);
+  assert.equal(dt.getMinutes(), 18);
+  assert.equal(dt.getSeconds(), 5);
+  assert.equal(dt.getMilliseconds(), 60);
+
+  const timeout = parseLine('19/12/2026 10:07:45,69 - Request timed out.', 2);
+  assert.equal(timeout.type, EVENT_TYPES.TIMEOUT);
+
+  const unreach = parseLine(
+    '19/12/2026 10:09:04,51 - Reply from 172.17.50.42: Destination host unreachable.',
+    3
+  );
+  assert.equal(unreach.type, EVENT_TYPES.UNREACHABLE);
+  assert.equal(unreach.host, '172.17.50.42');
+
+  // Invalid calendar dates in slash format are still rejected.
+  assert.equal(parseLine('31/02/2026 10:00:00,00 - General failure.', 4), null);
+  assert.equal(parseLine('19/13/2026 10:00:00,00 - General failure.', 5), null);
+});
+
+test('parses every line of the bundled Mosaiq ping logs', () => {
+  const logDir = path.join(__dirname, '..', 'log test');
+  if (!fs.existsSync(logDir)) return;
+  const files = fs.readdirSync(logDir).filter((f) => f.endsWith('.txt')).sort();
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const content = fs.readFileSync(path.join(logDir, file), 'utf8');
+    const parsed = parseText(content, { fileName: file });
+    assert.equal(parsed.unparsedCount, 0, `${file} should parse fully`);
+    assert.equal(parsed.parsedCount, parsed.totalLines, file);
+    assert.deepEqual(parsed.days, ['2026-12-19', '2026-12-20'], file);
+  }
+});
+
 test('parses the user reference file if accessible', () => {
   const refPath = 'c:\\Users\\ThinkPad\\Downloads\\Test ping\\ping_test_router.txt';
   if (!fs.existsSync(refPath)) return;
