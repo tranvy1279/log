@@ -144,7 +144,7 @@
     function drawGrid(width, height, plotLeft, plotTop, plotWidth, plotHeight) {
       ctx.clearRect(0, 0, width, height);
 
-      // Horizontal grid lines (Y axis = latency ms)
+      // Horizontal grid lines (Y axis = numeric value when present)
       const ticks = 4;
       ctx.font = '11px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'right';
@@ -237,7 +237,7 @@
         ctx.fillRect(x - 1.5, plotTop + plotHeight - 7, 3, 7);
       }
 
-      // Without ping latency, plot every event on a severity lane so
+      // Without numeric response-time data, plot every event on a severity lane so
       // generic logs still get a readable timeline.
       if (!state.hasLatency) {
         for (let i = 0; i < entries.length; i += 1) {
@@ -491,7 +491,7 @@
               ? '<1 ms'
               : nearest.latencyMs !== null
               ? `${nearest.latencyMs} ms`
-              : 'Reply'
+              : 'OK'
             : nearest.message;
         html = `<div class="tt-time">#${nearest.lineNo} • ${nearest.rawTimestamp}</div>
                 <div class="tt-line">${escapeHtml(latText)}</div>`;
@@ -631,5 +631,5 @@
     };
   }
 
-  root.PingChart = { createTimelineChart };
+  root.LogChart = { createTimelineChart };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

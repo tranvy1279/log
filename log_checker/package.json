@@ -1,7 +1,7 @@
 {
-  "name": "ping-log-checker",
+  "name": "log-checker",
   "version": "1.0.0",
-  "description": "Local web application to read, filter by date/time and event type, and analyze Windows ping router logs.",
+  "description": "General-purpose local log viewer: read, filter, and analyze log files from any domain (application, web server, database, system, device) with severity levels Fatal/Error/Warning/Info/Debug.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -9,9 +9,11 @@
     "build:exe": "powershell -ExecutionPolicy Bypass -File build-exe.ps1"
   },
   "keywords": [
-    "ping",
+    "log-viewer",
     "log-reader",
-    "network-diagnostics"
+    "log-analysis",
+    "syslog",
+    "json-logs"
   ],
   "license": "MIT"
 }

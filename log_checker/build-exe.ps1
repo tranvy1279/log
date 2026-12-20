@@ -1,5 +1,5 @@
 param(
-  [string]$OutExe = (Join-Path $PSScriptRoot "PingLogChecker.exe")
+  [string]$OutExe = (Join-Path $PSScriptRoot "LogChecker.exe")
 )
 
 Set-StrictMode -Version Latest

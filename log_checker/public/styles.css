@@ -721,34 +721,6 @@ body {
   flex-wrap: wrap;
 }
 
-.latency-inputs {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 5px 8px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.latency-inputs input {
-  width: 64px;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--border);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  text-align: center;
-  outline: none;
-}
-
-.latency-inputs input:focus {
-  border-bottom-color: var(--accent);
-}
-
 .select-input,
 .search-box input {
   background: var(--bg);
@@ -829,6 +801,10 @@ body {
 
 .kpi-card.bad {
   border-left: 3px solid var(--failure);
+}
+
+.kpi-card.warn {
+  border-left: 3px solid var(--timeout);
 }
 
 .kpi-label {
@@ -1132,14 +1108,14 @@ body {
 .log-table-head,
 .log-row {
   display: grid;
-  grid-template-columns: 70px 245px 146px 128px 115px 112px minmax(260px, 1fr);
+  grid-template-columns: 70px 245px 160px 160px 140px minmax(280px, 1fr);
   align-items: center;
   gap: 8px;
   padding: 0 14px;
 }
 
 .log-table-head {
-  min-width: 1080px;
+  min-width: 1020px;
   height: 34px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
@@ -1152,7 +1128,7 @@ body {
 
 .virtual-viewport {
   position: relative;
-  min-width: 1080px;
+  min-width: 1020px;
   height: 460px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -1207,7 +1183,6 @@ body {
 .col-line,
 .col-time,
 .col-host,
-.col-latency,
 .col-meta,
 .col-raw {
   white-space: nowrap;
@@ -1261,27 +1236,7 @@ body {
   color: var(--text-muted);
 }
 
-.col-latency {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 
-.lat-val.fast { color: #86efac; }
-.lat-val.medium { color: #fbbf24; }
-.lat-val.slow { color: #fca5a5; }
-
-.lat-bar {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--reply);
-  flex-shrink: 0;
-}
-
-.lat-bar.medium { background: var(--timeout); }
-.lat-bar.slow { background: var(--failure); }
 
 .col-raw {
   font-family: var(--font-mono);
@@ -1415,6 +1370,8 @@ body {
 .leg-dot.error { background: var(--error); }
 .leg-dot.warning { background: var(--warning); }
 .leg-dot.info { background: var(--info); }
+.leg-dot.debug { background: var(--debug); }
+.leg-dot.ok { background: var(--reply); }
 .log-row.row-warning { background: rgba(251, 191, 36, 0.06); }
 .log-row.row-warning:hover { background: rgba(251, 191, 36, 0.11); }
 .bookmark-star { color: #fbbf24; margin-right: 3px; }

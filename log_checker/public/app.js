@@ -4,7 +4,7 @@
   const { parseText, createStreamParser, mergeParsedDatasets } = window.LogParser;
   const { filterEntries, computeStats, detectIncidents, exportToTxt, exportToCsv } =
     window.LogAnalytics;
-  const { createTimelineChart } = window.PingChart;
+  const { createTimelineChart } = window.LogChart;
 
   const ROW_HEIGHT = 34;
   const OVERSCAN = 12;
@@ -13,11 +13,11 @@
   const EVENT_LABELS = {
     fatal: 'Fatal',
     error: 'Error',
-    general_failure: 'General failure',
-    timeout: 'Timed out',
-    unreachable: 'Unreachable',
+    general_failure: 'Error',
+    timeout: 'Timeout',
+    unreachable: 'Không kết nối được',
     warning: 'Warning',
-    reply: 'Reply',
+    reply: 'OK',
     info: 'Info',
     debug: 'Debug',
     other: 'Khác',
@@ -30,7 +30,7 @@
     'fatal', 'error', 'general_failure', 'timeout', 'unreachable',
   ];
   const FORMAT_LABELS = {
-    ping: 'Ping',
+    ping: 'Mạng (Windows)',
     json: 'JSON Lines',
     logfmt: 'logfmt',
     syslog: 'Syslog',
@@ -78,72 +78,27 @@
   }
 
   const SAMPLE_LOG = [
-    '18-Dec-26 14:51:46.77 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
-    '18-Dec-26 14:51:47.85 - Reply from 192.168.1.1: bytes=32 time=6ms TTL=64',
-    '18-Dec-26 14:51:48.95 - Reply from 192.168.1.1: bytes=32 time=7ms TTL=64',
-    '18-Dec-26 14:51:50.07 - Reply from 192.168.1.1: bytes=32 time=8ms TTL=64',
-    '18-Dec-26 14:51:51.20 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
-    '18-Dec-26 14:51:52.32 - Reply from 192.168.1.1: bytes=32 time=8ms TTL=64',
-    '18-Dec-26 14:51:53.44 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:51:54.57 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:51:55.72 - Reply from 192.168.1.1: bytes=32 time=9ms TTL=64',
-    '18-Dec-26 14:53:50.01 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:53:51.12 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:53:52.21 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
-    '18-Dec-26 14:53:53.29 - Reply from 192.168.1.1: bytes=32 time=6ms TTL=64',
-    '18-Dec-26 14:53:54.39 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:53:55.45 - Reply from 192.168.1.1: bytes=32 time=2ms TTL=64',
-    '18-Dec-26 14:53:56.56 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:53:57.64 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
-    '18-Dec-26 14:53:58.76 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:53:59.92 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:54:01.17 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:54:02.31 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:54:03.44 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:54:04.53 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:54:05.63 - Reply from 192.168.1.1: bytes=32 time=7ms TTL=64',
-    '18-Dec-26 14:54:06.70 - General failure.',
-    '18-Dec-26 14:54:07.89 - General failure.',
-    '18-Dec-26 14:54:09.05 - General failure.',
-    '18-Dec-26 14:54:10.16 - General failure.',
-    '18-Dec-26 14:54:11.37 - General failure.',
-    '18-Dec-26 14:54:12.53 - General failure.',
-    '18-Dec-26 14:54:13.70 - General failure.',
-    '18-Dec-26 14:54:15.13 - General failure.',
-    '18-Dec-26 14:54:16.30 - General failure.',
-    '18-Dec-26 14:54:17.43 - General failure.',
-    '18-Dec-26 14:54:18.64 - General failure.',
-    '18-Dec-26 14:54:19.81 - General failure.',
-    '18-Dec-26 14:54:20.94 - General failure.',
-    '18-Dec-26 14:54:22.15 - General failure.',
-    '18-Dec-26 14:54:23.28 - General failure.',
-    '18-Dec-26 14:54:24.35 - General failure.',
-    '18-Dec-26 14:54:25.44 - General failure.',
-    '18-Dec-26 14:54:26.53 - General failure.',
-    '18-Dec-26 14:54:27.64 - General failure.',
-    '18-Dec-26 14:54:28.84 - General failure.',
-    '18-Dec-26 14:54:30.05 - General failure.',
-    '18-Dec-26 14:54:31.20 - General failure.',
-    '18-Dec-26 14:54:32.41 - General failure.',
-    '18-Dec-26 14:54:33.59 - General failure.',
-    '18-Dec-26 14:54:34.78 - General failure.',
-    '18-Dec-26 14:54:35.95 - General failure.',
-    '18-Dec-26 14:54:37.17 - General failure.',
-    '18-Dec-26 14:54:38.33 - General failure.',
-    '18-Dec-26 14:54:39.50 - Request timed out.',
-    '18-Dec-26 14:54:42.31 - Request timed out.',
-    '18-Dec-26 14:54:45.30 - Request timed out.',
-    '18-Dec-26 14:54:48.34 - Request timed out.',
-    '18-Dec-26 14:54:51.30 - Request timed out.',
-    '18-Dec-26 14:54:54.27 - Request timed out.',
-    '{"time":"2026-12-18T14:55:10+07:00","level":"error","msg":"database timeout","service":"api"}',
-    '2026-12-18 14:55:12,123 WARN [main] com.example.App - retrying connection',
-    'Dec 18 14:55:15 myhost sshd[123]: Accepted password for vy',
-    '172.17.50.10 - vy [18/Dec/2026:14:55:20 +0700] "GET /index.html HTTP/1.1" 200 1234 "-" "Mozilla"',
-    'ERROR plain severity line without timestamp',
-    'java.lang.Exception: sample stack trace',
-    '\tat com.example.App.main(App.java:10)',
-    '2026-12-18 14:56:00 INFO recovered',
+    '2026-12-18 14:51:46,120 INFO [main] com.example.orders.OrderService - service started, profile=production',
+    '{"time":"2026-12-18T14:51:47+07:00","level":"info","msg":"user login succeeded","service":"auth","user":"vy"}',
+    'level=info ts=2026-12-18T14:51:48+07:00 msg="scheduled job finished" app=worker duration_ms=842',
+    'Dec 18 14:51:49 srv-app-01 systemd[1]: Started Daily Cleanup Timer',
+    '10.0.0.10 - vy [18/Dec/2026:14:51:50 +0700] "GET /api/orders HTTP/1.1" 200 2314 "-" "Mozilla/5.0"',
+    '2026-12-18 14:51:52,410 DEBUG [pool-2] com.example.db.ConnectionPool - acquired connection id=17',
+    '2026-12-18 14:52:10,005 WARN [main] com.example.cache.CacheManager - cache hit ratio below threshold: 0.62',
+    '{"time":"2026-12-18T14:52:31+07:00","level":"warn","msg":"slow query detected","service":"database","duration_ms":1840}',
+    'level=error ts=2026-12-18T14:53:02+07:00 msg="payment gateway request failed" app=billing code=502',
+    '2026-12-18 14:53:04,778 ERROR [http-nio-8080-exec-4] com.example.api.OrderController - failed to create order id=9912',
+    'java.lang.IllegalStateException: inventory reservation expired',
+    '\tat com.example.orders.OrderService.reserve(OrderService.java:148)',
+    '\tat com.example.api.OrderController.create(OrderController.java:67)',
+    'Dec 18 14:53:20 srv-app-01 kernel: [123456.789] EXT4-fs warning: mounting filesystem with errors',
+    '10.0.0.11 - - [18/Dec/2026:14:53:41 +0700] "POST /api/orders HTTP/1.1" 503 512 "-" "curl/8.0"',
+    '10.0.0.11 - - [18/Dec/2026:14:53:44 +0700] "GET /api/health HTTP/1.1" 404 128 "-" "curl/8.0"',
+    '<131>1 2026-12-18T14:54:02+07:00 srv-db-01 postgres 4211 - - checkpoint starting: time',
+    '2026-12-18 14:54:30,900 FATAL [main] com.example.App - unable to open data directory, shutting down',
+    'ERROR plain severity line without timestamp (legacy tool output)',
+    '2026-12-18 14:56:00,000 INFO [main] com.example.App - service recovered and accepting requests',
+    '{"time":"2026-12-18T14:56:05+07:00","level":"info","msg":"health check passed","service":"api"}',
   ].join('\r\n');
 
   const els = {
@@ -195,10 +150,8 @@
     eventTypeChips: document.getElementById('eventTypeChips'),
     btnTypeAll: document.getElementById('btnTypeAll'),
     btnTypeErrors: document.getElementById('btnTypeErrors'),
-    btnTypeReply: document.getElementById('btnTypeReply'),
+    btnTypeWarning: document.getElementById('btnTypeWarning'),
 
-    minLatency: document.getElementById('minLatency'),
-    maxLatency: document.getElementById('maxLatency'),
     hostFilter: document.getElementById('hostFilter'),
     searchInput: document.getElementById('searchInput'),
     btnSearch: document.getElementById('btnSearch'),
@@ -210,17 +163,13 @@
 
     kpiTotal: document.getElementById('kpiTotal'),
     kpiDuration: document.getElementById('kpiDuration'),
-    kpiReply: document.getElementById('kpiReply'),
-    kpiAvailability: document.getElementById('kpiAvailability'),
     kpiErrors: document.getElementById('kpiErrors'),
     kpiErrorBreakdown: document.getElementById('kpiErrorBreakdown'),
-    kpiLatencyAvg: document.getElementById('kpiLatencyAvg'),
-    kpiLatencyMinMax: document.getElementById('kpiLatencyMinMax'),
-    kpiJitter: document.getElementById('kpiJitter'),
-    kpiReplyLabel: document.getElementById('kpiReplyLabel'),
-    kpiErrorsLabel: document.getElementById('kpiErrorsLabel'),
-    kpiLatencyLabel: document.getElementById('kpiLatencyLabel'),
-    kpiJitterLabel: document.getElementById('kpiJitterLabel'),
+    kpiWarnings: document.getElementById('kpiWarnings'),
+    kpiWarningShare: document.getElementById('kpiWarningShare'),
+    kpiInfoDebug: document.getElementById('kpiInfoDebug'),
+    kpiInfoBreakdown: document.getElementById('kpiInfoBreakdown'),
+    kpiSources: document.getElementById('kpiSources'),
     kpiIncidentsCount: document.getElementById('kpiIncidentsCount'),
 
     timelineCanvas: document.getElementById('timelineCanvas'),
@@ -925,7 +874,6 @@
         `<span class="chip-count" data-count-for="${type}">0</span>`;
       els.eventTypeChips.appendChild(label);
     }
-    els.btnTypeReply.hidden = !types.includes('reply');
   }
 
   function buildDayPills(days) {
@@ -1042,8 +990,6 @@
     setTimeRange(ds.minTimestampMs, ds.maxTimestampMs, true);
     showRangeWarning('');
     setSelectedEventTypes(ds.types || TYPE_ORDER);
-    els.minLatency.value = '';
-    els.maxLatency.value = '';
     els.hostFilter.value = 'all';
     els.searchInput.value = '';
     appState.appliedSearch = '';
@@ -1069,8 +1015,6 @@
       startMs: appState.rangeStartMs,
       endMs: appState.rangeEndMs,
       types: activeTypes,
-      minLatencyMs: els.minLatency.value,
-      maxLatencyMs: els.maxLatency.value,
       host: els.hostFilter.value,
       search: appState.appliedSearch,
       onlyTransitions: els.onlyTransitions.checked,
@@ -1117,63 +1061,37 @@
 
   function renderKpis(stats, incidents) {
     const c = stats.counts;
-    const hasReply = c.reply > 0;
     els.kpiTotal.textContent = formatNumber(c.total);
-    els.kpiDuration.textContent = `Thời lượng: ${formatDuration(stats.durationMs)}`;
-
-    if (hasReply) {
-      els.kpiReplyLabel.textContent = 'Thành công (Reply)';
-      els.kpiReply.textContent = formatNumber(c.reply);
-      els.kpiAvailability.textContent =
-        stats.availabilityPct !== null
-          ? `Ổn định ${stats.availabilityPct.toFixed(1)}%`
-          : '—';
-      els.kpiErrorsLabel.textContent = 'Mất gói / Lỗi';
-    } else {
-      els.kpiReplyLabel.textContent = 'Info / Debug';
-      els.kpiReply.textContent = formatNumber(c.info + c.debug);
-      const topType = TYPE_ORDER
-        .filter((t) => c[t] > 0)
-        .sort((a, b) => c[b] - c[a])[0];
-      els.kpiAvailability.textContent = topType
-        ? `Nhiều nhất: ${EVENT_LABELS[topType] || topType} (${formatNumber(c[topType])})`
-        : '—';
-      els.kpiErrorsLabel.textContent = 'Lỗi (Fatal/Error...)';
-    }
+    const perMinute =
+      stats.durationMs > 0 ? c.total / (stats.durationMs / 60000) : null;
+    els.kpiDuration.textContent =
+      `Thời lượng: ${formatDuration(stats.durationMs)}` +
+      (perMinute !== null ? ` • ${perMinute.toFixed(1)} sự kiện/phút` : '');
 
     els.kpiErrors.textContent = formatNumber(c.errorTotal);
     const breakdownParts = [];
     for (const t of ERROR_TYPE_LIST) {
-      if (c[t] > 0) breakdownParts.push(`${c[t]} ${EVENT_LABELS[t]}`);
+      if (c[t] > 0) breakdownParts.push(`${formatNumber(c[t])} ${EVENT_LABELS[t]}`);
     }
-    if (c.warning > 0) breakdownParts.push(`${c.warning} Warning`);
-    const lossText =
-      hasReply && stats.lossPct !== null
-        ? `Mất gói ${stats.lossPct.toFixed(1)}%`
-        : '';
     els.kpiErrorBreakdown.textContent =
-      [lossText, breakdownParts.join(', ')].filter(Boolean).join(' • ') || 'Không có lỗi';
+      breakdownParts.join(', ') || 'Không có lỗi';
 
-    if (stats.avgLatencyMs !== null) {
-      els.kpiLatencyLabel.textContent = 'Độ trễ TB / P95';
-      const p95 = stats.p95LatencyMs !== null ? `${stats.p95LatencyMs.toFixed(1)}` : '—';
-      els.kpiLatencyAvg.textContent = `${stats.avgLatencyMs.toFixed(1)} / ${p95} ms`;
-      const minText = stats.subMsCount > 0 && stats.minLatencyMs === 0 ? '<1' : stats.minLatencyMs;
-      els.kpiLatencyMinMax.textContent = `Min ${minText} ms • Max ${stats.maxLatencyMs} ms`;
-      els.kpiJitterLabel.textContent = 'Jitter TB';
-      els.kpiJitter.textContent =
-        stats.jitterMs !== null ? `${stats.jitterMs.toFixed(2)} ms` : '—';
-    } else {
-      els.kpiLatencyLabel.textContent = 'Tốc độ sự kiện';
-      const perMinute =
-        stats.durationMs > 0 ? c.total / (stats.durationMs / 60000) : null;
-      els.kpiLatencyAvg.textContent =
-        perMinute !== null ? `${perMinute.toFixed(1)}/phút` : '—';
-      els.kpiLatencyMinMax.textContent = `${formatNumber(c.warning)} cảnh báo`;
-      els.kpiJitterLabel.textContent = 'Cảnh báo (Warning)';
-      els.kpiJitter.textContent = formatNumber(c.warning);
-    }
+    els.kpiWarnings.textContent = formatNumber(c.warning);
+    els.kpiWarningShare.textContent =
+      c.total > 0
+        ? `${((c.warning / c.total) * 100).toFixed(1)}% tổng sự kiện`
+        : '—';
 
+    const infoDebugOk = c.info + c.debug + c.reply;
+    els.kpiInfoDebug.textContent = formatNumber(infoDebugOk);
+    const infoParts = [];
+    if (c.info > 0) infoParts.push(`${formatNumber(c.info)} Info`);
+    if (c.debug > 0) infoParts.push(`${formatNumber(c.debug)} Debug`);
+    if (c.reply > 0) infoParts.push(`${formatNumber(c.reply)} OK`);
+    if (c.other > 0) infoParts.push(`${formatNumber(c.other)} Khác`);
+    els.kpiInfoBreakdown.textContent = infoParts.join(', ') || '—';
+
+    els.kpiSources.textContent = formatNumber(stats.sourceCount || 0);
     els.kpiIncidentsCount.textContent = `${incidents.outages.length} đợt lỗi • ${incidents.gaps.length} gián đoạn log`;
     const incidentTotal = incidents.outages.length + incidents.gaps.length;
     els.tabIncidentsCount.textContent = incidentTotal > 0 ? `(${formatNumber(incidentTotal)})` : '';
@@ -1311,19 +1229,9 @@
       const isBookmarked = appState.bookmarks.has(entryKey(e));
       if (isBookmarked) rowClasses.push('bookmarked');
 
-      let latHtml = '<span style="color:var(--text-dim)">—</span>';
-      if (e.type === 'reply' && e.latencyMs !== null) {
-        const cls = e.latencyMs >= 80 ? 'slow' : e.latencyMs >= 25 ? 'medium' : 'fast';
-        const display = e.isSubMs ? '&lt;1 ms' : `${e.latencyMs} ms`;
-        const barW = Math.max(4, Math.min(46, Math.round((e.latencyMs / 60) * 46)));
-        latHtml = `<span class="lat-val ${cls}">${display}</span><span class="lat-bar ${cls}" style="width:${barW}px"></span>`;
-      }
-
       const metaParts = [];
       if (e.level) metaParts.push(e.level.toUpperCase());
       if (e.format) metaParts.push(FORMAT_LABELS[e.format] || e.format);
-      if (e.bytes !== null) metaParts.push(`${e.bytes}B`);
-      if (e.ttl !== null) metaParts.push(`TTL ${e.ttl}`);
       const metaHtml = metaParts.length > 0 ? metaParts.join(' / ') : '—';
 
       const gapBadge = gapDur
@@ -1346,7 +1254,6 @@
             EVENT_LABELS[e.type] || e.type
           )}</span></div>
           <div class="col-host">${escapeHtml(e.host || e.source || '—')}</div>
-          <div class="col-latency">${latHtml}</div>
           <div class="col-meta">${escapeHtml(metaHtml)}</div>
           <div class="col-raw">${highlightSearchText(firstLine, searchQ)}${continuationBadge}</div>
         </div>
@@ -1605,20 +1512,12 @@
       setSelectedEventTypes(ERROR_TYPE_LIST);
       applyFiltersAndRender();
     });
-    els.btnTypeReply.addEventListener('click', () => {
-      setSelectedEventTypes(['reply']);
+    els.btnTypeWarning.addEventListener('click', () => {
+      setSelectedEventTypes(['warning']);
       applyFiltersAndRender();
     });
 
-    // Latency, Host, Transitions, Reset
-    let inputTimer = null;
-    const debouncedApply = () => {
-      clearTimeout(inputTimer);
-      inputTimer = setTimeout(applyFiltersAndRender, 120);
-    };
-
-    els.minLatency.addEventListener('input', debouncedApply);
-    els.maxLatency.addEventListener('input', debouncedApply);
+    // Source, transitions, bookmarks, reset.
     // Search applies only on confirm: the "Tìm" button or Enter.
     els.searchInput.addEventListener('input', updateSearchPending);
     els.searchInput.addEventListener('keydown', (ev) => {

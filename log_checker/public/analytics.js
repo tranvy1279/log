@@ -151,7 +151,7 @@
   }
 
   /**
-   * Filter log entries by time range, event types, latency bounds, host, search, and transitions.
+   * Filter log entries by time range, event types, source, search, bookmarks, and transitions.
    */
   function filterEntries(entries, filter) {
     const opts = filter || {};
@@ -159,18 +159,6 @@
     const timeWindowCounts = countByType(timeSlice);
 
     const typeSet = normalizeTypeSet(opts.types);
-    const hasMinLat =
-      opts.minLatencyMs !== null &&
-      opts.minLatencyMs !== undefined &&
-      opts.minLatencyMs !== '' &&
-      !Number.isNaN(Number(opts.minLatencyMs));
-    const hasMaxLat =
-      opts.maxLatencyMs !== null &&
-      opts.maxLatencyMs !== undefined &&
-      opts.maxLatencyMs !== '' &&
-      !Number.isNaN(Number(opts.maxLatencyMs));
-    const minLat = hasMinLat ? Number(opts.minLatencyMs) : null;
-    const maxLat = hasMaxLat ? Number(opts.maxLatencyMs) : null;
     const hostFilter = opts.host && opts.host !== 'all' ? opts.host : '';
     const bookmarkKeys =
       opts.onlyBookmarks && opts.bookmarkedKeys
@@ -208,14 +196,6 @@
         )
       ) {
         continue;
-      }
-
-      if (minLat !== null || maxLat !== null) {
-        if (entry.latencyMs === null || entry.latencyMs === undefined) {
-          continue;
-        }
-        if (minLat !== null && entry.latencyMs < minLat) continue;
-        if (maxLat !== null && entry.latencyMs > maxLat) continue;
       }
 
       if (matcher && !matcher(entry)) {
@@ -258,90 +238,36 @@
   }
 
   /**
-   * Compute KPI and latency summary statistics over a set of entries.
+   * Compute generic KPI statistics over a set of entries: counts by
+   * severity/type, distinct sources, duration, and median interval.
+   * Domain-neutral for any log field (application, web, database,
+   * system, device, ...).
    */
   function computeStats(entries) {
     const counts = countByType(entries);
     if (entries.length === 0) {
-      return {
-        counts,
-        availabilityPct: null,
-        lossPct: null,
-        minLatencyMs: null,
-        maxLatencyMs: null,
-        avgLatencyMs: null,
-        medianLatencyMs: null,
-        p95LatencyMs: null,
-        jitterMs: null,
-        subMsCount: 0,
-        latencySampleCount: 0,
-        durationMs: 0,
-        medianIntervalMs: 1000,
-      };
+      return { counts, sourceCount: 0, formatCount: 0, durationMs: 0, medianIntervalMs: 1000 };
     }
-
-    const latencies = [];
     const intervals = [];
-    let latencySum = 0;
-    let subMsCount = 0;
-    let jitterSum = 0;
-    let jitterSamples = 0;
-    let prevReplyLatency = null;
-
+    const sources = new Set();
+    const formats = new Set();
     for (let i = 0; i < entries.length; i += 1) {
       const e = entries[i];
       if (i > 0) {
         const dt = e.timestampMs - entries[i - 1].timestampMs;
         if (dt >= 0) intervals.push(dt);
       }
-
-      if (e.type === 'reply' && e.latencyMs !== null && e.latencyMs !== undefined) {
-        latencies.push(e.latencyMs);
-        latencySum += e.latencyMs;
-        if (e.isSubMs) subMsCount += 1;
-        if (prevReplyLatency !== null) {
-          jitterSum += Math.abs(e.latencyMs - prevReplyLatency);
-          jitterSamples += 1;
-        }
-        prevReplyLatency = e.latencyMs;
-      } else {
-        prevReplyLatency = null;
-      }
+      const source = e.source || e.host;
+      if (source) sources.add(source);
+      if (e.format) formats.add(e.format);
     }
-
-    latencies.sort((a, b) => a - b);
     intervals.sort((a, b) => a - b);
-
-    // Availability/loss only mean something for ping-style logs where
-    // replies are the success signal.
-    const measurableTotal = counts.reply + counts.errorTotal;
-    const availabilityPct =
-      counts.reply > 0 && measurableTotal > 0
-        ? (counts.reply / measurableTotal) * 100
-        : null;
-    const lossPct =
-      counts.reply > 0 && measurableTotal > 0
-        ? (counts.errorTotal / measurableTotal) * 100
-        : null;
-
-    const medianIntervalMs =
-      intervals.length > 0 ? percentile(intervals, 0.5) : 1000;
-
     return {
       counts,
-      availabilityPct,
-      lossPct,
-      minLatencyMs: latencies.length > 0 ? latencies[0] : null,
-      maxLatencyMs: latencies.length > 0 ? latencies[latencies.length - 1] : null,
-      avgLatencyMs: latencies.length > 0 ? latencySum / latencies.length : null,
-      medianLatencyMs: percentile(latencies, 0.5),
-      p95LatencyMs: percentile(latencies, 0.95),
-      jitterMs: jitterSamples > 0 ? jitterSum / jitterSamples : null,
-      subMsCount,
-      latencySampleCount: latencies.length,
-      durationMs:
-        entries[entries.length - 1].timestampMs - entries[0].timestampMs,
-      medianIntervalMs,
+      sourceCount: sources.size,
+      formatCount: formats.size,
+      durationMs: entries[entries.length - 1].timestampMs - entries[0].timestampMs,
+      medianIntervalMs: intervals.length > 0 ? percentile(intervals, 0.5) : 1000,
     };
   }
 
@@ -471,9 +397,6 @@
       'Source',
       'Format',
       'Host',
-      'LatencyMs',
-      'Bytes',
-      'TTL',
       'Message',
     ].join(',');
     const rows = entries.map((e) =>
@@ -485,9 +408,6 @@
         e.source || '',
         e.format || '',
         e.host,
-        e.isSubMs ? '<1' : e.latencyMs !== null ? e.latencyMs : '',
-        e.bytes !== null ? e.bytes : '',
-        e.ttl !== null ? e.ttl : '',
         e.message,
       ]
         .map(escapeCsvCell)

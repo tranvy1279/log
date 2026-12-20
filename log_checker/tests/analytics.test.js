@@ -48,12 +48,8 @@ test('filters by date/time range and event types accurately', () => {
   assert.equal(res.entries[3].lineNo, 9);
 });
 
-test('filters by latency bounds, search regex, and transition-only mode', () => {
+test('filters by search regex and transition-only mode', () => {
   const ds = parseText(FIXTURE_LOG);
-
-  const highLat = filterEntries(ds.entries, { minLatencyMs: 10 });
-  assert.equal(highLat.entries.length, 1);
-  assert.equal(highLat.entries[0].latencyMs, 15);
 
   const regexRes = filterEntries(ds.entries, { search: '/timed\\s+out/i' });
   assert.equal(regexRes.entries.length, 2);
@@ -75,11 +71,9 @@ test('computes KPI stats and detects outages and logging gaps', () => {
   assert.equal(stats.counts.total, 10);
   assert.equal(stats.counts.reply, 6);
   assert.equal(stats.counts.errorTotal, 4);
-  assert.equal(stats.availabilityPct, 60);
-  assert.equal(stats.lossPct, 40);
-  assert.equal(stats.minLatencyMs, 0);
-  assert.equal(stats.maxLatencyMs, 15);
-  assert.equal(stats.subMsCount, 1);
+  assert.equal(stats.sourceCount, 1);
+  assert.ok(stats.durationMs > 0);
+  assert.equal(stats.availabilityPct, undefined);
 
   const inc = detectIncidents(ds.entries);
   assert.equal(inc.outages.length, 1);
@@ -101,7 +95,7 @@ test('exports filtered logs cleanly to TXT and CSV', () => {
   assert.equal(txt.split('\r\n').length, 2);
 
   const csv = exportToCsv(slice);
-  assert.ok(csv.startsWith('\uFEFFLine,Timestamp,EventType,Level,Source,Format,Host,LatencyMs,Bytes,TTL,Message'));
+  assert.ok(csv.startsWith('\uFEFFLine,Timestamp,EventType,Level,Source,Format,Host,Message'));
   assert.match(csv, /192\.168\.1\.1/);
 });
 
@@ -127,7 +121,7 @@ test('search exclusion syntax and generic severity error counting', () => {
   assert.equal(stats.counts.fatal, 1);
   assert.equal(stats.counts.warning, 1);
   assert.equal(stats.counts.errorTotal, 3);
-  assert.equal(stats.availabilityPct, null);
+  assert.equal(stats.sourceCount, 0); // generic lines carry no source
 
   const inc = detectIncidents(ds.entries);
   assert.equal(inc.outages.length, 1);

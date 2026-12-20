@@ -56,7 +56,7 @@ test('black theme, dynamic chips, bookmarks, and find navigation', () => {
   assert.match(css, /color-scheme: dark;/);
   assert.doesNotMatch(css, /backdrop-filter/);
 
-  // Chips are built from dataset types, not hardcoded ping-only HTML.
+  // Chips are built from dataset types, not hardcoded HTML.
   assert.match(appJs, /function buildEventChips\(types\)/);
   assert.match(appJs, /data-count-for/);
   assert.doesNotMatch(html, /id="countReply"/);
@@ -81,7 +81,7 @@ test('black theme, dynamic chips, bookmarks, and find navigation', () => {
   assert.match(appJs, /utf-16le/);
   assert.match(appJs, /utf-16be/);
 
-  // Renamed to a general log viewer; exe name stays PingLogChecker.exe.
+  // General-purpose log viewer branding.
   assert.match(html, /<h1>Log Checker<\/h1>/);
 
 });
@@ -191,3 +191,36 @@ test('time inputs are forced 24h, no native 12h AM/PM picker', () => {
   assert.match(appJs, /function normalizeTime24Input\(input, isEnd\)/);
   assert.match(appJs, /hh > 23/);
 });
+
+test('UI is domain-neutral: no network-specific wording visible', () => {
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  const banned = /ping|độ trễ|mất gói|jitter|Reply/i;
+  assert.doesNotMatch(html, banned);
+  assert.doesNotMatch(readme, banned);
+  // Generic KPI strip and table columns.
+  for (const id of ['kpiTotal', 'kpiErrors', 'kpiWarnings', 'kpiInfoDebug', 'kpiSources']) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  assert.match(html, /Tổng sự kiện/);
+  assert.match(html, /Error \/ Fatal/);
+  assert.match(html, /<div class="col-event">Mức độ<\/div>/);
+  assert.match(html, /<div class="col-host">Nguồn<\/div>/);
+  assert.doesNotMatch(html, /col-latency|minLatency|maxLatency|btnTypeReply/);
+  assert.match(html, /id="btnTypeWarning"/);
+  assert.match(html, /Chỉ Warning/);
+  // Generic event labels in app wiring.
+  assert.match(appJs, /reply: 'OK'/);
+  assert.match(appJs, /general_failure: 'Error'/);
+  assert.match(appJs, /unreachable: 'Không kết nối được'/);
+  assert.match(appJs, /ping: 'Mạng \(Windows\)'/);
+  assert.doesNotMatch(appJs, /kpiLatency|kpiJitter|kpiReply|minLatency|maxLatency/);
+  // Sample data is multi-domain, not network-only.
+  assert.match(appJs, /OrderService/);
+  assert.match(appJs, /postgres|database/);
+  assert.doesNotMatch(appJs, /192\.168\.1\.1/);
+  // Exe renamed to LogChecker.exe everywhere user-visible.
+  const buildPs1 = fs.readFileSync(path.join(__dirname, '..', 'build-exe.ps1'), 'utf8');
+  assert.match(buildPs1, /LogChecker\.exe/);
+  assert.doesNotMatch(buildPs1, /PingLogChecker/);
+});
+

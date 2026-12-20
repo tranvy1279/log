@@ -203,7 +203,7 @@ function startServer(argv) {
     server.listen(targetPort, '127.0.0.1', () => {
       const addr = server.address();
       const url = `http://127.0.0.1:${addr.port}`;
-      console.log(`Ping Log Checker running at ${url}`);
+      console.log(`Log Checker running at ${url}`);
       if (initialLogPath) {
         console.log(`Preloaded log file: ${path.resolve(initialLogPath)}`);
       }

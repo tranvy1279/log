@@ -9,7 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace PingLogCheckerApp
+namespace LogCheckerApp
 {
     internal static class Program
     {
@@ -28,7 +28,7 @@ namespace PingLogCheckerApp
         private static readonly ManualResetEventSlim ShutdownEvent = new ManualResetEventSlim(false);
         private static readonly object TimerLock = new object();
 
-        // Diagnostics: append errors to %LOCALAPPDATA%\PingLogChecker\server.log
+        // Diagnostics: append errors to %LOCALAPPDATA%\LogChecker\server.log
         // so a failing launch leaves evidence instead of a silent reset.
         private static void LogError(string where, Exception ex)
         {
@@ -36,7 +36,7 @@ namespace PingLogCheckerApp
             {
                 string dir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "PingLogChecker"
+                    "LogChecker"
                 );
                 Directory.CreateDirectory(dir);
                 File.AppendAllText(
@@ -110,7 +110,7 @@ namespace PingLogCheckerApp
                 {
                     MessageBox.Show(
                         "Khong the khoi chay may chu cuc bo:\n" + ex.Message,
-                        "Ping Log Checker",
+                        "Log Checker",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error
                     );
@@ -127,7 +127,7 @@ namespace PingLogCheckerApp
 
             if (_noBrowser)
             {
-                Console.WriteLine("PingLogChecker listening on " + baseUrl);
+                Console.WriteLine("LogChecker listening on " + baseUrl);
                 Console.Out.Flush();
             }
             else
@@ -183,7 +183,7 @@ namespace PingLogCheckerApp
                 {
                     string profileDir = Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "PingLogChecker",
+                        "LogChecker",
                         "AppProfile"
                     );
                     Directory.CreateDirectory(profileDir);
@@ -218,7 +218,7 @@ namespace PingLogCheckerApp
             {
                 MessageBox.Show(
                     "Khong the mo trinh duyet tai " + url + "\n" + ex.Message,
-                    "Ping Log Checker",
+                    "Log Checker",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning
                 );
@@ -506,10 +506,10 @@ namespace PingLogCheckerApp
                 stream.Write(headerBytes, 0, headerBytes.Length);
                 stream.Flush();
 
-                byte[] pingBytes = Encoding.ASCII.GetBytes(": ping\n\n");
+                byte[] keepaliveBytes = Encoding.ASCII.GetBytes(": ping\n\n");
                 while (!ShutdownEvent.Wait(1500))
                 {
-                    stream.Write(pingBytes, 0, pingBytes.Length);
+                    stream.Write(keepaliveBytes, 0, keepaliveBytes.Length);
                     stream.Flush();
                 }
             }
