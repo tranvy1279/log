@@ -182,14 +182,22 @@ test('Grafana-style time range picker popover', () => {
   assert.match(css, /@media \(max-width: 640px\)/);
 });
 
-test('time inputs are forced 24h, no native 12h AM/PM picker', () => {
+test('segmented 24h time input: type per segment, reject out-of-range, wheel', () => {
   assert.doesNotMatch(html, /type="time"/);
-  assert.match(html, /id="startTime" class="time24-input"/);
-  assert.match(html, /id="endTime" class="time24-input"/);
-  assert.match(html, /placeholder="00:00:00"/);
-  assert.match(appJs, /function formatTime24Input\(input\)/);
-  assert.match(appJs, /function normalizeTime24Input\(input, isEnd\)/);
-  assert.match(appJs, /hh > 23/);
+  for (const id of ['startHour','startMinute','startSecond','endHour','endMinute','endSecond']) {
+    assert.match(html, new RegExp(`id="${id}" class="time-seg"`));
+  }
+  assert.doesNotMatch(html, /id="startTime"|id="endTime"/);
+  assert.match(appJs, /function getTime24Value\(prefix\)/);
+  assert.match(appJs, /function setTime24Value\(prefix, msOrString\)/);
+  assert.match(appJs, /function setupTimeSegments\(prefix\)/);
+  assert.match(appJs, /\{ key: 'Hour', max: 23 \}/);
+  assert.match(appJs, /\{ key: 'Minute', max: 59 \}/);
+  assert.match(appJs, /candidate > max/);
+  assert.match(appJs, /flashInvalidSegment/);
+  assert.match(appJs, /addEventListener\(\s*'wheel'/);
+  assert.match(appJs, /ArrowUp/);
+  assert.doesNotMatch(appJs, /formatTime24Input|normalizeTime24Input/);
 });
 
 test('UI is domain-neutral: no network-specific wording visible', () => {

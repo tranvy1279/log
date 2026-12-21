@@ -25,7 +25,7 @@ Giao diện chia 3 tab — **Tổng quan** (KPI tổng quát: tổng sự kiện
 
 - **Đọc log nhanh (file lớn & gộp nhiều file)**: kéo thả hoặc chọn một/nhiều file, tự nhận diện định dạng, mức độ và nguồn (logger/app/service/host) từng dòng.
 - **Lọc theo khoảng ngày & giờ chính xác tới giây**:
-  - Khung chọn thời gian kiểu Grafana: một ô gọn hiện khoảng đang xem, bấm mở bảng gồm **Chọn nhanh** (`Toàn bộ`, `15 phút cuối`, `1 giờ cuối`, `6 giờ cuối`, `24 giờ cuối`), **Dùng gần đây** (5 khoảng tuyệt đối gần nhất) và **Khoảng tuyệt đối** (giờ nhập dạng 24h `HH:MM:SS`). Chọn theo từng ngày có trong log vẫn ở ngoài khung.
+  - Khung chọn thời gian kiểu Grafana: một ô gọn hiện khoảng đang xem, bấm mở bảng gồm **Chọn nhanh** (`Toàn bộ`, `15 phút cuối`, `1 giờ cuối`, `6 giờ cuối`, `24 giờ cuối`), **Dùng gần đây** (5 khoảng tuyệt đối gần nhất) và **Khoảng tuyệt đối** (giờ dạng 24h tách từng đoạn `HH:MM:SS`: bấm vào đoạn giờ/phút/giây để gõ trực tiếp — giờ 00–23, phút/giây 00–59, gõ vượt khoảng sẽ bị từ chối chứ không tự sửa; cuộn chuột hoặc phím ↑/↓ trên một đoạn để tăng/giảm, Shift+cuộn nhảy 10). Chọn theo từng ngày có trong log vẫn ở ngoài khung.
   - Kéo phải trên biểu đồ để phóng to, kéo trái để thu nhỏ tỉ lệ theo khoảng cách kéo; nút **Zoom out** thu nhỏ từng bước, **Xem toàn bộ** về hết dữ liệu.
   - Sửa ô Từ/Đến rồi bấm **Áp dụng** (hoặc Enter) mới có hiệu lực. Chọn vượt khoảng dữ liệu hiện có sẽ hiện cảnh báo kèm nút **Cắt về dữ liệu thật**; chọn Từ sau Đến có nút **Đảo Từ/Đến**.
 - **Lọc sự kiện linh hoạt**:
@@ -39,9 +39,9 @@ Giao diện chia 3 tab — **Tổng quan** (KPI tổng quát: tổng sự kiện
 ## Cách chạy
 
 ### Cách 1: Chạy trực tiếp file `.exe` (độc lập, không cần Node.js)
-- Nhấp đúp `LogChecker.exe` để mở cửa sổ ứng dụng.
+- Nhấp đúp `LogChecker.exe` để mở cửa sổ ứng dụng thật (WinForms + WebView2, không phải cửa sổ Edge). Cần WebView2 Runtime — có sẵn trên Windows 11 và máy đã cài Edge; nếu không khởi tạo được, app tự mở bằng cửa sổ Edge/Chrome dự phòng, rồi tới trình duyệt mặc định.
 - Hoặc **kéo trực tiếp file log thả lên `LogChecker.exe`** (hoặc chạy `LogChecker.exe "C:\duong\dan\app.log"`) để nạp sẵn file đó khi mở (nút `↻ Tải lại` cập nhật nếu file vẫn đang ghi tiếp).
-- File `LogChecker.exe` đóng gói sẵn toàn bộ giao diện, chép sang thư mục/máy Windows khác vẫn dùng được. Dữ liệu phụ (profile trình duyệt, log lỗi) nằm ở `%LOCALAPPDATA%\LogChecker\` — bản cũ dùng thư mục tên khác, không tự chuyển sang.
+- File `LogChecker.exe` đóng gói sẵn toàn bộ giao diện, chép sang thư mục/máy Windows khác vẫn dùng được. Dữ liệu phụ (profile WebView2, log lỗi) nằm ở `%LOCALAPPDATA%\LogChecker\` — bản cũ dùng thư mục tên khác, không tự chuyển sang.
 
 ### Cách 2: Launcher trên Windows
 - Nhấp đúp `start.bat`, hoặc kéo file log thả lên `start.bat`.
@@ -62,7 +62,7 @@ node server.js --open "C:\duong\dan\app.log"
 npm run build:exe
 ```
 
-Lệnh này tạo `LogChecker.exe` bằng trình biên dịch C# có sẵn trên Windows. **Build tại máy Windows** — bản biên dịch chéo từ hệ điều hành khác có thể không chạy đúng.
+Lệnh này tạo `LogChecker.exe` (một file duy nhất, đã nhúng giao diện + thư viện WebView2) bằng trình biên dịch C# có sẵn trên Windows. **Lần build đầu cần internet một lần** để tải WebView2 SDK từ NuGet vào `desktop\.webview2\` (các lần sau dùng bản đã tải). **Build tại máy Windows** — bản biên dịch chéo từ hệ điều hành khác có thể không chạy đúng.
 
 ## Chạy kiểm thử
 

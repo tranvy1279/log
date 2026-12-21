@@ -119,12 +119,12 @@ Dec 20 15:04:07 myhost sshd[123]: Accepted password for vy
                         <label class="dt-pair">
                           <span>Từ</span>
                           <input type="date" id="startDate" aria-label="Từ ngày" />
-                          <input type="text" id="startTime" class="time24-input" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="00:00:00" maxlength="8" aria-label="Từ giờ (24h)" title="Giờ 24h: HH:MM:SS" />
+                          <span class="time24-segments" role="group" aria-label="Từ giờ 24h HH:MM:SS"><input type="text" id="startHour" class="time-seg" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" value="00" aria-label="Từ giờ (00–23)" title="giờ 00–23 — gõ số, phím ↑↓ hoặc cuộn chuột để đổi" /><span class="time-seg-sep">:</span><input type="text" id="startMinute" class="time-seg" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" value="00" aria-label="Từ phút (00–59)" title="phút 00–59 — gõ số, phím ↑↓ hoặc cuộn chuột để đổi" /><span class="time-seg-sep">:</span><input type="text" id="startSecond" class="time-seg" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" value="00" aria-label="Từ giây (00–59)" title="giây 00–59 — gõ số, phím ↑↓ hoặc cuộn chuột để đổi" /></span>
                         </label>
                         <label class="dt-pair">
                           <span>Đến</span>
                           <input type="date" id="endDate" aria-label="Đến ngày" />
-                          <input type="text" id="endTime" class="time24-input" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="23:59:59" maxlength="8" aria-label="Đến giờ (24h)" title="Giờ 24h: HH:MM:SS" />
+                          <span class="time24-segments" role="group" aria-label="Đến giờ 24h HH:MM:SS"><input type="text" id="endHour" class="time-seg" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" value="23" aria-label="Đến giờ (00–23)" title="giờ 00–23 — gõ số, phím ↑↓ hoặc cuộn chuột để đổi" /><span class="time-seg-sep">:</span><input type="text" id="endMinute" class="time-seg" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" value="59" aria-label="Đến phút (00–59)" title="phút 00–59 — gõ số, phím ↑↓ hoặc cuộn chuột để đổi" /><span class="time-seg-sep">:</span><input type="text" id="endSecond" class="time-seg" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" value="59" aria-label="Đến giây (00–59)" title="giây 00–59 — gõ số, phím ↑↓ hoặc cuộn chuột để đổi" /></span>
                         </label>
                       </div>
                       <div class="range-available" id="rangeAvailable"></div>

@@ -127,9 +127,13 @@
     toast: document.getElementById('toast'),
 
     startDate: document.getElementById('startDate'),
-    startTime: document.getElementById('startTime'),
+    startHour: document.getElementById('startHour'),
+    startMinute: document.getElementById('startMinute'),
+    startSecond: document.getElementById('startSecond'),
     endDate: document.getElementById('endDate'),
-    endTime: document.getElementById('endTime'),
+    endHour: document.getElementById('endHour'),
+    endMinute: document.getElementById('endMinute'),
+    endSecond: document.getElementById('endSecond'),
     timePicker: document.getElementById('timePicker'),
     btnTimeRange: document.getElementById('btnTimeRange'),
     timeRangeLabel: document.getElementById('timeRangeLabel'),
@@ -496,9 +500,9 @@
 
     if (syncInputs) {
       els.startDate.value = formatDateInput(clampedStart);
-      els.startTime.value = formatTimeInput(clampedStart);
+      setTime24Value('start', clampedStart);
       els.endDate.value = formatDateInput(clampedEnd);
-      els.endTime.value = formatTimeInput(clampedEnd);
+      setTime24Value('end', clampedEnd);
     }
 
     const isZoomed =
@@ -529,9 +533,9 @@
   function syncRangeInputsToApplied() {
     if (appState.rangeStartMs === null || appState.rangeEndMs === null) return;
     els.startDate.value = formatDateInput(appState.rangeStartMs);
-    els.startTime.value = formatTimeInput(appState.rangeStartMs);
+    setTime24Value('start', appState.rangeStartMs);
     els.endDate.value = formatDateInput(appState.rangeEndMs);
-    els.endTime.value = formatTimeInput(appState.rangeEndMs);
+    setTime24Value('end', appState.rangeEndMs);
     updateRangePending();
   }
 
@@ -686,27 +690,173 @@
     return `${dd}/${mo}/${d.getFullYear()} ${formatClock(ms)}`;
   }
 
-  // 24h time input: typing digits auto-inserts ':' (093015 -> 09:30:15).
+  // Segmented 24h time input: HH : MM : SS as three editable segments.
   // Native <input type=time> follows browser locale and may show 12h AM/PM,
-  // so the picker uses plain text inputs forced to 24h HH:MM:SS.
-  function formatTime24Input(input) {
-    const digits = input.value.replace(/\D/g, '').slice(0, 6);
-    const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 6)].filter(
-      (part) => part.length > 0
-    );
-    input.value = parts.join(':');
+  // so the picker uses plain segment inputs forced to 24h. Hour 00-23,
+  // minute/second 00-59; out-of-range typed values are rejected (revert +
+  // red flash), never silently clamped. Mouse wheel / ArrowUp / ArrowDown
+  // step a segment with wrap-around.
+  const TIME_SEGMENTS = [
+    { key: 'Hour', max: 23 },
+    { key: 'Minute', max: 59 },
+    { key: 'Second', max: 59 },
+  ];
+
+  function timeSegmentEls(prefix) {
+    return TIME_SEGMENTS.map((seg) => els[prefix + seg.key]);
   }
 
-  function normalizeTime24Input(input, isEnd) {
-    const digits = input.value.replace(/\D/g, '');
-    if (digits.length === 0) {
-      input.value = isEnd ? '23:59:59' : '00:00:00';
-      return;
+  function getTime24Value(prefix) {
+    return timeSegmentEls(prefix)
+      .map((input) => input.dataset.value || '00')
+      .join(':');
+  }
+
+  function setTime24Value(prefix, msOrString) {
+    let parts;
+    if (typeof msOrString === 'number') {
+      const d = new Date(msOrString);
+      parts = [d.getHours(), d.getMinutes(), d.getSeconds()];
+    } else {
+      parts = String(msOrString).split(':').map(Number);
     }
-    const padded = (digits + '000000').slice(0, 6);
-    const clamp = (value, max) => String(Math.min(max, Number(value))).padStart(2, '0');
-    input.value =
-      `${clamp(padded.slice(0, 2), 23)}:${clamp(padded.slice(2, 4), 59)}:${clamp(padded.slice(4, 6), 59)}`;
+    timeSegmentEls(prefix).forEach((input, i) => {
+      const value = String(parts[i] || 0).padStart(2, '0');
+      input.value = value;
+      input.dataset.value = value;
+      input.dataset.typing = '';
+    });
+  }
+
+  function flashInvalidSegment(input) {
+    input.classList.add('invalid');
+    setTimeout(() => input.classList.remove('invalid'), 600);
+  }
+
+  function commitSegment(input, numericValue) {
+    const value = String(numericValue).padStart(2, '0');
+    input.value = value;
+    input.dataset.value = value;
+    input.dataset.typing = '';
+  }
+
+  function stepSegment(input, max, delta) {
+    const current = Number(input.dataset.value || 0);
+    const next = ((current + delta) % (max + 1) + (max + 1)) % (max + 1);
+    commitSegment(input, next);
+    input.select();
+    updateRangePending();
+  }
+
+  function setupTimeSegments(prefix) {
+    const inputs = timeSegmentEls(prefix);
+    inputs.forEach((input, index) => {
+      const max = TIME_SEGMENTS[index].max;
+      input.dataset.value = input.value || '00';
+      input.dataset.typing = '';
+
+      input.addEventListener('focus', () => input.select());
+      input.addEventListener('click', () => input.select());
+
+      // Scroll to change: wheel up +1, down -1, Shift = +/-10, wraps.
+      input.addEventListener(
+        'wheel',
+        (ev) => {
+          ev.preventDefault();
+          if (document.activeElement !== input) input.focus();
+          const step = (ev.shiftKey ? 10 : 1) * (ev.deltaY < 0 ? 1 : -1);
+          stepSegment(input, max, step);
+        },
+        { passive: false }
+      );
+
+      input.addEventListener('keydown', (ev) => {
+        if (/^[0-9]$/.test(ev.key)) {
+          ev.preventDefault();
+          const typing = input.dataset.typing || '';
+          const candidateText = typing + ev.key;
+          const candidate = Number(candidateText);
+          if (candidate > max) {
+            // Reject out-of-range: keep previous valid value, flash red.
+            flashInvalidSegment(input);
+            input.dataset.typing = '';
+            input.value = input.dataset.value;
+            input.select();
+            return;
+          }
+          input.dataset.typing = candidateText;
+          input.value = candidateText.padStart(2, '0');
+          input.dataset.value = input.value;
+          if (candidateText.length === 2) {
+            input.dataset.typing = '';
+            const next = inputs[index + 1];
+            if (next) {
+              next.focus();
+              next.select();
+            } else {
+              input.select();
+            }
+          }
+          updateRangePending();
+          return;
+        }
+        if (ev.key === 'Backspace' || ev.key === 'Delete') {
+          ev.preventDefault();
+          if (input.value !== '' && input.dataset.typing !== 'cleared') {
+            input.value = '';
+            input.dataset.typing = 'cleared';
+          } else {
+            const prev = inputs[index - 1];
+            if (prev) {
+              prev.focus();
+              prev.select();
+            }
+          }
+          return;
+        }
+        if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          stepSegment(input, max, ev.shiftKey ? 10 : 1);
+          return;
+        }
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          stepSegment(input, max, ev.shiftKey ? -10 : -1);
+          return;
+        }
+        if (ev.key === 'ArrowLeft' && index > 0) {
+          ev.preventDefault();
+          inputs[index - 1].focus();
+          inputs[index - 1].select();
+          return;
+        }
+        if (ev.key === 'ArrowRight' && index < inputs.length - 1) {
+          ev.preventDefault();
+          inputs[index + 1].focus();
+          inputs[index + 1].select();
+        }
+      });
+
+      // Paste / IME fallback: accept only an in-range number.
+      input.addEventListener('input', () => {
+        const digits = input.value.replace(/\D/g, '').slice(0, 2);
+        if (digits === '') return;
+        if (Number(digits) > max) {
+          flashInvalidSegment(input);
+          input.value = input.dataset.value;
+          input.select();
+          return;
+        }
+        input.dataset.value = digits.padStart(2, '0');
+      });
+
+      input.addEventListener('blur', () => {
+        // Empty or half-typed segment restores the last valid value.
+        input.value = input.dataset.value || '00';
+        input.dataset.typing = '';
+        updateRangePending();
+      });
+    });
   }
 
   // Validate the pending time-range inputs against the data actually
@@ -714,8 +864,8 @@
   function validateRangeInputs() {
     const ds = appState.dataset;
     if (!ds) return { error: 'Chưa nạp file log' };
-    const sMs = parseDateTimeInputs(els.startDate.value, els.startTime.value, false);
-    const eMs = parseDateTimeInputs(els.endDate.value, els.endTime.value, true);
+    const sMs = parseDateTimeInputs(els.startDate.value, getTime24Value('start'), false);
+    const eMs = parseDateTimeInputs(els.endDate.value, getTime24Value('end'), true);
     if (sMs === null || eMs === null) {
       return { error: 'Chưa chọn đủ ngày, hoặc giờ không hợp lệ (định dạng 24h HH:MM:SS, giờ 00–23)' };
     }
@@ -762,27 +912,27 @@
       end = ds.maxTimestampMs;
     }
     els.startDate.value = formatDateInput(start);
-    els.startTime.value = formatTimeInput(start);
+    setTime24Value('start', start);
     els.endDate.value = formatDateInput(end);
-    els.endTime.value = formatTimeInput(end);
+    setTime24Value('end', end);
     updateRangePending();
   }
 
   function swapRangeInputs() {
     const startDate = els.startDate.value;
-    const startTime = els.startTime.value;
+    const startTime = getTime24Value('start');
     els.startDate.value = els.endDate.value;
-    els.startTime.value = els.endTime.value;
+    setTime24Value('start', getTime24Value('end'));
     els.endDate.value = startDate;
-    els.endTime.value = startTime;
+    setTime24Value('end', startTime);
     updateRangePending();
   }
 
   // Inputs differ from the applied range -> Áp dụng button glows, and any
   // out-of-data selection is warned about immediately (not yet applied).
   function updateRangePending() {
-    const sMs = parseDateTimeInputs(els.startDate.value, els.startTime.value, false);
-    const eMs = parseDateTimeInputs(els.endDate.value, els.endTime.value, true);
+    const sMs = parseDateTimeInputs(els.startDate.value, getTime24Value('start'), false);
+    const eMs = parseDateTimeInputs(els.endDate.value, getTime24Value('end'), true);
     const pending =
       sMs === null ||
       eMs === null ||
@@ -1441,13 +1591,18 @@
     // Date & Time inputs apply only on confirm: the "Áp dụng" button or
     // Enter in any of the four inputs. Editing shows pending state and
     // warns immediately if the selection exceeds the available data.
-    [els.startTime, els.endTime].forEach((input) => {
-      input.addEventListener('input', () => formatTime24Input(input));
-      input.addEventListener('blur', () =>
-        normalizeTime24Input(input, input === els.endTime)
-      );
-    });
-    [els.startDate, els.startTime, els.endDate, els.endTime].forEach((input) => {
+    setupTimeSegments('start');
+    setupTimeSegments('end');
+    [
+      els.startDate,
+      els.startHour,
+      els.startMinute,
+      els.startSecond,
+      els.endDate,
+      els.endHour,
+      els.endMinute,
+      els.endSecond,
+    ].forEach((input) => {
       input.addEventListener('input', updateRangePending);
       input.addEventListener('change', updateRangePending);
       input.addEventListener('keydown', (ev) => {

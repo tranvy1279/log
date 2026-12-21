@@ -588,9 +588,32 @@ body {
   color: var(--text-dim);
 }
 
-.time24-input {
-  width: 76px;
+.time24-segments {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.time-seg {
+  width: 26px;
   text-align: center;
+  padding: 2px 0;
+  border-radius: 4px;
+}
+
+.time-seg:focus {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.time-seg.invalid {
+  box-shadow: 0 0 0 1px #f87171;
+  background: rgba(248, 113, 113, 0.15);
+}
+
+.time-seg-sep {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
 }
 
 .btn-apply-range.pending {
