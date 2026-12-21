@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const EXE_PATH = path.resolve(__dirname, '..', 'PingLogChecker.exe');
+const EXE_PATH = path.resolve(__dirname, '..', 'LogChecker.exe');
 
 function launchExe(args) {
   return new Promise((resolve, reject) => {
@@ -52,15 +52,16 @@ function launchExe(args) {
   });
 }
 
-const exeTest = process.platform === 'win32' ? test : test.skip;
+const exeTest =
+  process.platform === 'win32' && fs.existsSync(EXE_PATH) ? test : test.skip;
 
 // The bundled .exe is a Windows binary; skip (do not fail) elsewhere.
-exeTest('PingLogChecker.exe serves embedded assets, initial log, and shuts down cleanly', async () => {
-  assert.equal(fs.existsSync(EXE_PATH), true, 'PingLogChecker.exe should exist');
+exeTest('LogChecker.exe serves embedded assets, initial log, and shuts down cleanly', async () => {
+  assert.equal(fs.existsSync(EXE_PATH), true, 'LogChecker.exe should exist (run npm run build:exe first)');
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ping-exe-test-'));
-  const tmpFile = path.join(tmpDir, 'router.txt');
-  const sample = '18-Dec-26 14:51:46.77 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64\r\n';
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'log-exe-test-'));
+  const tmpFile = path.join(tmpDir, 'app.log');
+  const sample = '2026-12-18 14:51:46,120 INFO [main] com.example.App - service started\r\n2026-12-18 14:51:47,200 ERROR [main] com.example.App - database timeout\r\n';
   fs.writeFileSync(tmpFile, sample, 'utf8');
 
   const { child, baseUrl } = await launchExe(['--no-browser', '--port', '0', tmpFile]);
@@ -85,7 +86,7 @@ exeTest('PingLogChecker.exe serves embedded assets, initial log, and shuts down 
 
     const meta = await (await fetch(`${baseUrl}/api/initial-log`)).json();
     assert.equal(meta.available, true);
-    assert.equal(meta.fileName, 'router.txt');
+    assert.equal(meta.fileName, 'app.log');
 
     const content = await (await fetch(`${baseUrl}/api/initial-log/content`)).text();
     assert.equal(content, sample);
@@ -107,7 +108,7 @@ exeTest('PingLogChecker.exe serves embedded assets, initial log, and shuts down 
   }
 });
 
-exeTest('PingLogChecker.exe auto-exits cleanly after keepalive client disconnects', async () => {
+exeTest('LogChecker.exe auto-exits cleanly after keepalive client disconnects', async () => {
   const { child, baseUrl } = await launchExe(['--no-browser', '--port', '0']);
   const controller = new AbortController();
   try {

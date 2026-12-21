@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -8,8 +10,10 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
-namespace PingLogCheckerApp
+namespace LogCheckerApp
 {
     internal static class Program
     {
@@ -28,6 +32,91 @@ namespace PingLogCheckerApp
         private static readonly ManualResetEventSlim ShutdownEvent = new ManualResetEventSlim(false);
         private static readonly object TimerLock = new object();
 
+        // Diagnostics: append errors to %LOCALAPPDATA%\LogChecker\server.log
+        // so a failing launch leaves evidence instead of a silent reset.
+        private static void LogError(string where, Exception ex)
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "LogChecker"
+                );
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(
+                    Path.Combine(dir, "server.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + where + "] " +
+                    (ex == null ? "" : ex.ToString()) + Environment.NewLine
+                );
+            }
+            catch
+            {
+            }
+        }
+
+        // The WebView2 managed assemblies and the native WebView2Loader.dll
+        // are embedded as resources so LogChecker.exe stays a single file the
+        // user can copy anywhere. Managed assemblies load from memory via
+        // AssemblyResolve; the native loader is extracted once to
+        // %LOCALAPPDATA%\LogChecker\native\ and found via SetDllDirectory.
+        private static Assembly ResolveEmbeddedAssembly(object sender, ResolveEventArgs args)
+        {
+            string name = new AssemblyName(args.Name).Name;
+            if (name != "Microsoft.Web.WebView2.Core" &&
+                name != "Microsoft.Web.WebView2.WinForms")
+            {
+                return null;
+            }
+            using (Stream stream = Assembly.GetExecutingAssembly()
+                       .GetManifestResourceStream(name + ".dll"))
+            {
+                if (stream == null) return null;
+                byte[] bytes = new byte[stream.Length];
+                int offset = 0;
+                while (offset < bytes.Length)
+                {
+                    int read = stream.Read(bytes, offset, bytes.Length - offset);
+                    if (read <= 0) break;
+                    offset += read;
+                }
+                return Assembly.Load(bytes);
+            }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetDllDirectory(string lpPathName);
+
+        private static void PrepareNativeLoader()
+        {
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "LogChecker",
+                "native"
+            );
+            Directory.CreateDirectory(dir);
+            string loaderPath = Path.Combine(dir, "WebView2Loader.dll");
+            using (Stream stream = Assembly.GetExecutingAssembly()
+                       .GetManifestResourceStream("WebView2Loader.dll"))
+            {
+                if (stream == null)
+                {
+                    throw new InvalidOperationException(
+                        "Embedded WebView2Loader.dll resource is missing.");
+                }
+                bool needsWrite = !File.Exists(loaderPath) ||
+                                  new FileInfo(loaderPath).Length != stream.Length;
+                if (needsWrite)
+                {
+                    using (FileStream fs = new FileStream(
+                               loaderPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        stream.CopyTo(fs);
+                    }
+                }
+            }
+            SetDllDirectory(dir);
+        }
+
         private static System.Threading.Timer _idleShutdownTimer;
         private static System.Threading.Timer _startupTimeoutTimer;
         private static int _activeClients = 0;
@@ -39,6 +128,11 @@ namespace PingLogCheckerApp
         [STAThread]
         private static int Main(string[] args)
         {
+            AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbeddedAssembly;
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+            {
+                LogError("UnhandledException", e.ExceptionObject as Exception);
+            };
             int requestedPort = 0;
             for (int i = 0; i < args.Length; i++)
             {
@@ -84,7 +178,7 @@ namespace PingLogCheckerApp
                 {
                     MessageBox.Show(
                         "Khong the khoi chay may chu cuc bo:\n" + ex.Message,
-                        "Ping Log Checker",
+                        "Log Checker",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error
                     );
@@ -101,12 +195,20 @@ namespace PingLogCheckerApp
 
             if (_noBrowser)
             {
-                Console.WriteLine("PingLogChecker listening on " + baseUrl);
+                Console.WriteLine("LogChecker listening on " + baseUrl);
                 Console.Out.Flush();
+                ShutdownEvent.Wait();
+            }
+            else if (TryRunAppWindow(baseUrl))
+            {
+                // Real application window ran and was closed by the user.
+                RequestShutdown();
             }
             else
             {
-                LaunchAppWindow(baseUrl);
+                // WebView2 unavailable: fall back to an Edge/Chrome app
+                // window, then to the default browser.
+                LaunchBrowserFallback(baseUrl);
                 // Guard against orphaned process if browser fails to connect at startup.
                 _startupTimeoutTimer = new System.Threading.Timer(delegate(object state)
                 {
@@ -114,10 +216,9 @@ namespace PingLogCheckerApp
                     {
                         RequestShutdown();
                     }
-                }, null, 45000, Timeout.Infinite);
+                }, null, 180000, Timeout.Infinite);
+                ShutdownEvent.Wait();
             }
-
-            ShutdownEvent.Wait();
 
             try { listener.Stop(); } catch { }
             DisposeTimers();
@@ -148,7 +249,88 @@ namespace PingLogCheckerApp
             }
         }
 
-        private static void LaunchAppWindow(string url)
+        // Hosts the UI in a real desktop window (WinForms + WebView2)
+        // instead of an Edge --app window. Returns true when the window ran
+        // (user closed it); false when WebView2 could not initialize, so the
+        // caller can fall back to a browser window.
+        private static bool TryRunAppWindow(string url)
+        {
+            bool initialized = false;
+            try
+            {
+                PrepareNativeLoader();
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+
+                using (Form form = new Form())
+                using (WebView2 webView = new WebView2())
+                {
+                    form.Text = "Log Checker";
+                    form.StartPosition = FormStartPosition.CenterScreen;
+                    form.ClientSize = new Size(1360, 860);
+                    form.MinimumSize = new Size(960, 600);
+                    try
+                    {
+                        using (Stream iconStream = Assembly.GetExecutingAssembly()
+                                   .GetManifestResourceStream("app.ico"))
+                        {
+                            if (iconStream != null)
+                            {
+                                form.Icon = new Icon(iconStream);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Icon is cosmetic; never block startup on it.
+                    }
+
+                    webView.Dock = DockStyle.Fill;
+                    form.Controls.Add(webView);
+
+                    form.Load += async delegate(object sender, EventArgs e)
+                    {
+                        try
+                        {
+                            string userDataFolder = Path.Combine(
+                                Environment.GetFolderPath(
+                                    Environment.SpecialFolder.LocalApplicationData),
+                                "LogChecker",
+                                "WebView2Profile"
+                            );
+                            CoreWebView2EnvironmentOptions options =
+                                new CoreWebView2EnvironmentOptions();
+                            // The UI is served from 127.0.0.1; a system proxy
+                            // that does not bypass localhost would refuse it.
+                            options.AdditionalBrowserArguments = "--no-proxy-server";
+                            CoreWebView2Environment environment =
+                                await CoreWebView2Environment.CreateAsync(
+                                    null, userDataFolder, options);
+                            await webView.EnsureCoreWebView2Async(environment);
+                            webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                            initialized = true;
+                            webView.CoreWebView2.Navigate(url);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogError("WebView2Init", ex);
+                            form.Close();
+                        }
+                    };
+
+                    Application.Run(form);
+                }
+                return initialized;
+            }
+            catch (Exception ex)
+            {
+                LogError("TryRunAppWindow", ex);
+                return false;
+            }
+        }
+
+        private static void LaunchBrowserFallback(string url)
         {
             string browserExe = FindChromiumAppBrowser();
             if (browserExe != null)
@@ -157,15 +339,18 @@ namespace PingLogCheckerApp
                 {
                     string profileDir = Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "PingLogChecker",
+                        "LogChecker",
                         "AppProfile"
                     );
                     Directory.CreateDirectory(profileDir);
 
+                    // --no-proxy-server: the app is served from 127.0.0.1;
+                    // a system proxy that does not bypass localhost would
+                    // refuse the connection (ERR_CONNECTION_REFUSED).
                     ProcessStartInfo psi = new ProcessStartInfo();
                     psi.FileName = browserExe;
                     psi.Arguments = string.Format(
-                        "--app=\"{0}\" --user-data-dir=\"{1}\" --window-size=1360,860 --no-first-run --no-default-browser-check",
+                        "--app=\"{0}\" --user-data-dir=\"{1}\" --window-size=1360,860 --no-first-run --no-default-browser-check --no-proxy-server",
                         url,
                         profileDir
                     );
@@ -189,7 +374,7 @@ namespace PingLogCheckerApp
             {
                 MessageBox.Show(
                     "Khong the mo trinh duyet tai " + url + "\n" + ex.Message,
-                    "Ping Log Checker",
+                    "Log Checker",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning
                 );
@@ -260,6 +445,12 @@ namespace PingLogCheckerApp
                         return;
                     }
 
+                    // Any real HTTP request proves the browser reached us;
+                    // do not rely solely on the keepalive stream, which can
+                    // arrive late on first Edge profile creation and let the
+                    // startup guard kill the server (connection refused).
+                    Interlocked.Exchange(ref _everConnected, 1);
+
                     string[] parts = requestLine.Split(' ');
                     if (parts.Length < 2)
                     {
@@ -327,8 +518,9 @@ namespace PingLogCheckerApp
                     ServeEmbeddedResource(stream, resourceName, mimeType, method == "HEAD");
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                LogError("HandleClient", ex);
             }
         }
 
@@ -470,10 +662,10 @@ namespace PingLogCheckerApp
                 stream.Write(headerBytes, 0, headerBytes.Length);
                 stream.Flush();
 
-                byte[] pingBytes = Encoding.ASCII.GetBytes(": ping\n\n");
+                byte[] keepaliveBytes = Encoding.ASCII.GetBytes(": ping\n\n");
                 while (!ShutdownEvent.Wait(1500))
                 {
-                    stream.Write(pingBytes, 0, pingBytes.Length);
+                    stream.Write(keepaliveBytes, 0, keepaliveBytes.Length);
                     stream.Flush();
                 }
             }

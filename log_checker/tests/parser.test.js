@@ -182,3 +182,145 @@ test('parses the user reference file if accessible', () => {
   assert.equal(parsed.parsedCount, 58);
   assert.equal(parsed.unparsedCount, 0);
 });
+
+test('parses JSON Lines with pino numeric and string levels', () => {
+  const pino = parseLine(
+    '{"time":1797750000000,"level":50,"msg":"db down","logger":"api"}', 1);
+  assert.equal(pino.format, 'json');
+  assert.equal(pino.type, EVENT_TYPES.ERROR);
+  assert.equal(pino.level, 'error');
+  assert.equal(pino.source, 'api');
+  assert.equal(pino.timestampMs, 1797750000000);
+  assert.equal(pino.message, 'db down');
+
+  const ecs = parseLine(
+    '{"@timestamp":"2026-12-20T15:04:05.123Z","level":"warn","message":"slow","service":"web"}', 2);
+  assert.equal(ecs.type, EVENT_TYPES.WARNING);
+  assert.equal(ecs.source, 'web');
+  assert.equal(ecs.timestampMs, Date.parse('2026-12-20T15:04:05.123Z'));
+
+  const epochSec = parseLine('{"ts":1797750000,"lvl":30,"msg":"ok"}', 3);
+  assert.equal(epochSec.type, EVENT_TYPES.INFO);
+  assert.equal(epochSec.timestampMs, 1797750000000);
+});
+
+test('parses logfmt key=value lines', () => {
+  const e = parseLine(
+    'level=error ts=1797750000 msg="disk full" app=worker code=42', 1);
+  assert.equal(e.format, 'logfmt');
+  assert.equal(e.type, EVENT_TYPES.ERROR);
+  assert.equal(e.source, 'worker');
+  assert.equal(e.timestampMs, 1797750000000);
+  assert.match(e.message, /disk full/);
+  assert.match(e.message, /code=42/);
+});
+
+test('parses syslog RFC3164 and RFC5424 with severity from PRI', () => {
+  const rfc3164 = parseLine(
+    'Dec 20 15:04:05 myhost sshd[123]: Accepted password for vy', 1);
+  assert.equal(rfc3164.format, 'syslog');
+  assert.equal(rfc3164.host, 'myhost');
+  assert.equal(rfc3164.source, 'sshd');
+  assert.equal(rfc3164.type, EVENT_TYPES.INFO);
+  const dt = new Date(rfc3164.timestampMs);
+  assert.equal(dt.getMonth(), 11);
+  assert.equal(dt.getDate(), 20);
+  assert.equal(dt.getHours(), 15);
+
+  // PRI 131 = facility 16, severity 3 (error); PRI 134 = severity 6 (info)
+  const rfc5424 = parseLine(
+    '<131>1 2026-12-20T15:04:05.123Z myhost myapp 123 ID1 - connection failed', 2);
+  assert.equal(rfc5424.format, 'syslog');
+  assert.equal(rfc5424.type, EVENT_TYPES.ERROR);
+  assert.equal(rfc5424.level, 'error');
+  assert.equal(rfc5424.host, 'myhost');
+  assert.equal(rfc5424.source, 'myapp');
+
+  const info = parseLine(
+    '<134>1 2026-12-20T15:04:05Z myhost myapp 123 ID2 - started', 3);
+  assert.equal(info.type, EVENT_TYPES.INFO);
+});
+
+test('parses Apache combined access log, type by status code', () => {
+  const e = parseLine(
+    '172.17.50.10 - vy [20/Dec/2026:15:04:05 +0700] "GET /index.html HTTP/1.1" 503 1234 "-" "Mozilla"', 1);
+  assert.equal(e.format, 'apache-access');
+  assert.equal(e.type, EVENT_TYPES.ERROR);
+  assert.equal(e.host, '172.17.50.10');
+  assert.match(e.message, /GET \/index\.html 503/);
+  assert.equal(e.timestampMs, Date.parse('2026-12-20T15:04:05+07:00'));
+
+  const notFound = parseLine(
+    '10.0.0.1 - - [20/Dec/2026:15:04:05 +0700] "POST /login HTTP/1.1" 404 512', 2);
+  assert.equal(notFound.type, EVENT_TYPES.WARNING);
+  const ok = parseLine(
+    '10.0.0.1 - - [20/Dec/2026:15:04:05 +0700] "GET / HTTP/1.1" 200 512', 3);
+  assert.equal(ok.type, EVENT_TYPES.INFO);
+});
+
+test('parses generic timestamped lines: ISO, Log4j, DD-MM-YYYY, epoch', () => {
+  const log4j = parseLine(
+    '2026-12-20 15:04:05,123 INFO [main] com.example.App - started', 1);
+  assert.equal(log4j.format, 'generic');
+  assert.equal(log4j.type, EVENT_TYPES.INFO);
+  assert.equal(log4j.source, 'com.example.App');
+  assert.equal(log4j.message, 'started');
+  assert.equal(new Date(log4j.timestampMs).getMilliseconds(), 123);
+
+  const bracket = parseLine('2026-12-20T15:04:06Z [ERROR] database timeout', 2);
+  assert.equal(bracket.type, EVENT_TYPES.ERROR);
+  assert.equal(bracket.timestampMs, Date.parse('2026-12-20T15:04:06Z'));
+
+  const dmy = parseLine('20-12-2026 15:04:07 WARNING: low disk', 3);
+  assert.equal(dmy.type, EVENT_TYPES.WARNING);
+  assert.equal(new Date(dmy.timestampMs).getDate(), 20);
+
+  // MM/DD/YYYY only when unambiguous (second part > 12)
+  const mdy = parseLine('12/20/2026 15:04:08 ERROR us format', 4);
+  assert.equal(mdy.type, EVENT_TYPES.ERROR);
+  assert.equal(new Date(mdy.timestampMs).getMonth(), 11);
+  assert.equal(new Date(mdy.timestampMs).getDate(), 20);
+
+  const epoch = parseLine('1797750000 INFO epoch seconds', 5);
+  assert.equal(epoch.type, EVENT_TYPES.INFO);
+  assert.equal(epoch.timestampMs, 1797750000000);
+
+  const fatal = parseLine('2026-12-20 15:04:09 FATAL out of memory', 6);
+  assert.equal(fatal.type, EVENT_TYPES.FATAL);
+  const debug = parseLine('2026-12-20 15:04:10 DEBUG cache miss', 7);
+  assert.equal(debug.type, EVENT_TYPES.DEBUG);
+});
+
+test('plain severity lines and multiline stack-trace continuation', () => {
+  const ds = parseText([
+    '2026-12-20 15:04:05 ERROR boom',
+    'java.lang.Exception: something failed',
+    '\tat com.example.App.main(App.java:10)',
+    'WARN disk almost full',
+    '2026-12-20 15:04:06 INFO recovered',
+  ].join('\n'));
+  assert.equal(ds.parsedCount, 3);
+  assert.equal(ds.unparsedCount, 0);
+  assert.equal(ds.continuationLines, 2);
+  assert.equal(ds.entries[0].continuationCount, 2);
+  assert.match(ds.entries[0].message, /java\.lang\.Exception/);
+  assert.match(ds.entries[0].raw, /App\.java:10/);
+  // Plain severity line inherits the previous timestamp.
+  assert.equal(ds.entries[1].type, EVENT_TYPES.WARNING);
+  assert.equal(ds.entries[1].format, 'plain');
+  assert.equal(ds.entries[1].timestampInherited, true);
+  assert.equal(ds.entries[1].timestampMs, ds.entries[0].timestampMs);
+  assert.deepEqual(ds.formats, { generic: 2, plain: 1 });
+  assert.ok(ds.types.includes('error'));
+  assert.ok(ds.types.includes('warning'));
+  assert.ok(ds.types.includes('info'));
+});
+
+test('severity-only file without any timestamp still parses in order', () => {
+  const ds = parseText(['ERROR first', 'INFO second', 'DEBUG third'].join('\n'));
+  assert.equal(ds.parsedCount, 3);
+  assert.equal(ds.unparsedCount, 0);
+  assert.ok(ds.entries[0].timestampMs < ds.entries[1].timestampMs);
+  assert.ok(ds.entries[1].timestampMs < ds.entries[2].timestampMs);
+  assert.ok(ds.minTimestampMs !== null);
+});

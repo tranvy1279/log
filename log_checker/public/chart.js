@@ -33,6 +33,7 @@
   function createTimelineChart(canvas, tooltipEl, options) {
     const ctx = canvas.getContext('2d');
     const onRangeSelect = (options && options.onRangeSelect) || function () {};
+    const onZoomOut = (options && options.onZoomOut) || function () {};
     const onEventSelect = (options && options.onEventSelect) || function () {};
 
     let state = {
@@ -52,6 +53,25 @@
     };
 
     let hoverX = null;
+
+    // Marker colors readable on the black theme.
+    const TYPE_RGB = {
+      fatal: '248, 113, 113',
+      error: '239, 68, 68',
+      general_failure: '239, 68, 68',
+      timeout: '245, 158, 11',
+      warning: '251, 191, 36',
+      unreachable: '192, 132, 252',
+      reply: '34, 197, 94',
+      info: '56, 189, 248',
+      debug: '148, 163, 184',
+      other: '163, 163, 163',
+    };
+    const SEVERITY_LANE = {
+      fatal: 0.08, error: 0.22, general_failure: 0.22, unreachable: 0.3,
+      timeout: 0.38, warning: 0.48, reply: 0.62, info: 0.72,
+      other: 0.84, debug: 0.92,
+    };
     let selectedEntry = null;
 
     function getDims() {
@@ -114,6 +134,9 @@
         minMs,
         maxMs,
         maxLatency: paddedMax,
+        hasLatency: entries.some(
+          (e) => e.type === 'reply' && e.latencyMs !== null
+        ),
       };
       render();
     }
@@ -121,7 +144,7 @@
     function drawGrid(width, height, plotLeft, plotTop, plotWidth, plotHeight) {
       ctx.clearRect(0, 0, width, height);
 
-      // Horizontal grid lines (Y axis = latency ms)
+      // Horizontal grid lines (Y axis = numeric value when present)
       const ticks = 4;
       ctx.font = '11px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'right';
@@ -130,15 +153,15 @@
       for (let i = 0; i <= ticks; i += 1) {
         const val = Math.round((state.maxLatency / ticks) * i);
         const y = Math.round(plotTop + plotHeight - (plotHeight / ticks) * i) + 0.5;
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.strokeStyle = 'rgba(163, 163, 163, 0.18)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(plotLeft, y);
         ctx.lineTo(plotLeft + plotWidth, y);
         ctx.stroke();
 
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText(`${val}ms`, plotLeft - 7, y);
+        ctx.fillStyle = '#a3a3a3';
+        if (state.hasLatency) ctx.fillText(`${val}ms`, plotLeft - 7, y);
       }
 
       // Vertical time axis labels
@@ -149,13 +172,13 @@
       for (let i = 0; i <= xTicks; i += 1) {
         const t = state.minMs + (span / xTicks) * i;
         const x = Math.round(plotLeft + (plotWidth / xTicks) * i) + 0.5;
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.strokeStyle = 'rgba(163, 163, 163, 0.12)';
         ctx.beginPath();
         ctx.moveTo(x, plotTop);
         ctx.lineTo(x, plotTop + plotHeight);
         ctx.stroke();
 
-        ctx.fillStyle = '#94a3b8';
+        ctx.fillStyle = '#a3a3a3';
         if (i === 0) ctx.textAlign = 'left';
         else if (i === xTicks) ctx.textAlign = 'right';
         else ctx.textAlign = 'center';
@@ -170,7 +193,7 @@
         const x2 = Math.min(plotLeft + plotWidth, timeToX(g.endMs, plotLeft, plotWidth));
         if (x2 <= x1) continue;
 
-        ctx.fillStyle = 'rgba(100, 116, 139, 0.16)';
+        ctx.fillStyle = 'rgba(163, 163, 163, 0.14)';
         ctx.fillRect(x1, plotTop, Math.max(2, x2 - x1), plotHeight);
 
         ctx.save();
@@ -197,29 +220,36 @@
 
       const denseMode = entries.length > plotWidth * 1.4;
 
-      // Error vertical markers first
+      // Error/warning vertical markers first
+      const MARKER_TYPES = new Set([
+        'fatal', 'error', 'general_failure', 'timeout', 'unreachable', 'warning',
+      ]);
       for (let i = 0; i < entries.length; i += 1) {
         const e = entries[i];
-        if (e.type === 'reply' || e.type === 'other') continue;
+        if (!MARKER_TYPES.has(e.type)) continue;
         const x = timeToX(e.timestampMs, plotLeft, plotWidth);
         const alpha = isDimmed(e.type) ? 0.15 : 0.72;
-        if (e.type === 'general_failure') {
-          ctx.fillStyle = `rgba(239, 68, 68, ${alpha * 0.25})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, plotHeight);
-          ctx.fillStyle = `rgba(239, 68, 68, ${alpha})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, 7);
-          ctx.fillRect(x - 1.5, plotTop + plotHeight - 7, 3, 7);
-        } else if (e.type === 'timeout') {
-          ctx.fillStyle = `rgba(245, 158, 11, ${alpha * 0.25})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, plotHeight);
-          ctx.fillStyle = `rgba(245, 158, 11, ${alpha})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, 7);
-          ctx.fillRect(x - 1.5, plotTop + plotHeight - 7, 3, 7);
-        } else if (e.type === 'unreachable') {
-          ctx.fillStyle = `rgba(168, 85, 247, ${alpha * 0.25})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, plotHeight);
-          ctx.fillStyle = `rgba(168, 85, 247, ${alpha})`;
-          ctx.fillRect(x - 1.5, plotTop, 3, 7);
+        const rgb = TYPE_RGB[e.type] || TYPE_RGB.other;
+        ctx.fillStyle = `rgba(${rgb}, ${alpha * 0.25})`;
+        ctx.fillRect(x - 1.5, plotTop, 3, plotHeight);
+        ctx.fillStyle = `rgba(${rgb}, ${alpha})`;
+        ctx.fillRect(x - 1.5, plotTop, 3, 7);
+        ctx.fillRect(x - 1.5, plotTop + plotHeight - 7, 3, 7);
+      }
+
+      // Without numeric response-time data, plot every event on a severity lane so
+      // generic logs still get a readable timeline.
+      if (!state.hasLatency) {
+        for (let i = 0; i < entries.length; i += 1) {
+          const e = entries[i];
+          const x = timeToX(e.timestampMs, plotLeft, plotWidth);
+          const lane = SEVERITY_LANE[e.type] ?? 0.84;
+          const y = plotTop + lane * plotHeight;
+          const alpha = isDimmed(e.type) ? 0.15 : 0.9;
+          ctx.fillStyle = `rgba(${TYPE_RGB[e.type] || TYPE_RGB.other}, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(x, y, entries.length < 400 ? 2.6 : 1.8, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
 
@@ -353,7 +383,7 @@
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(x, y, 2, 0, Math.PI * 2);
-      ctx.fillStyle = '#e0f2fe';
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.restore();
     }
@@ -362,15 +392,35 @@
       if (dragState.active) {
         const x1 = Math.max(plotLeft, Math.min(dragState.startX, dragState.currentX));
         const x2 = Math.min(plotLeft + plotWidth, Math.max(dragState.startX, dragState.currentX));
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+        // Drag direction decides the action: right = zoom in (blue),
+        // left = zoom out (amber, labelled with the expansion factor).
+        const dx = dragState.currentX - dragState.startX;
+        const zoomingOut = dx < 0;
+        ctx.fillStyle = zoomingOut
+          ? 'rgba(251, 191, 36, 0.16)'
+          : 'rgba(56, 189, 248, 0.16)';
         ctx.fillRect(x1, plotTop, x2 - x1, plotHeight);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.strokeStyle = zoomingOut
+          ? 'rgba(251, 191, 36, 0.9)'
+          : 'rgba(56, 189, 248, 0.85)';
         ctx.lineWidth = 1;
         ctx.strokeRect(x1 + 0.5, plotTop + 0.5, Math.max(1, x2 - x1), plotHeight - 1);
+        if (Math.abs(dx) >= 10) {
+          const factor = 1 + Math.min(Math.abs(dx), plotWidth) / Math.max(1, plotWidth);
+          ctx.font = '600 11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = zoomingOut ? '#fbbf24' : '#38bdf8';
+          ctx.fillText(
+            zoomingOut ? `Zoom out ×${factor.toFixed(2)}` : 'Zoom in',
+            Math.max(plotLeft + 40, Math.min(plotLeft + plotWidth - 40, (x1 + x2) / 2)),
+            plotTop + 4
+          );
+        }
       } else if (hoverX !== null && hoverX >= plotLeft && hoverX <= plotLeft + plotWidth) {
         ctx.save();
         ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+        ctx.strokeStyle = 'rgba(245, 245, 245, 0.5)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(hoverX + 0.5, plotTop);
@@ -441,7 +491,7 @@
               ? '<1 ms'
               : nearest.latencyMs !== null
               ? `${nearest.latencyMs} ms`
-              : 'Reply'
+              : 'OK'
             : nearest.message;
         html = `<div class="tt-time">#${nearest.lineNo} • ${nearest.rawTimestamp}</div>
                 <div class="tt-line">${escapeHtml(latText)}</div>`;
@@ -481,7 +531,7 @@
 
       drawGrid(width, height, plotLeft, plotTop, plotWidth, plotHeight);
       if (state.entries.length === 0) {
-        ctx.fillStyle = '#64748b';
+        ctx.fillStyle = '#a3a3a3';
         ctx.font = '13px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -520,17 +570,24 @@
       const rect = canvas.getBoundingClientRect();
       const plotLeft = PAD.left;
       const plotWidth = rect.width - PAD.left - PAD.right;
-      const deltaPx = Math.abs(dragState.currentX - dragState.startX);
+      const deltaPx = dragState.currentX - dragState.startX;
       const xA = dragState.startX;
       const xB = dragState.currentX;
       dragState.active = false;
 
       if (deltaPx >= 10) {
-        const t1 = xToTime(Math.min(xA, xB), plotLeft, plotWidth);
-        const t2 = xToTime(Math.max(xA, xB), plotLeft, plotWidth);
+        // Drag right: zoom in to the selected range.
+        const t1 = xToTime(xA, plotLeft, plotWidth);
+        const t2 = xToTime(xB, plotLeft, plotWidth);
         if (t2 > t1) {
           onRangeSelect(Math.floor(t1), Math.ceil(t2));
         }
+      } else if (deltaPx <= -10) {
+        // Drag left: zoom out, expansion proportional to drag distance
+        // (half the plot width => span x1.5, full width => x2).
+        const factor =
+          1 + Math.min(Math.abs(deltaPx), plotWidth) / Math.max(1, plotWidth);
+        onZoomOut(factor);
       } else {
         // A click (not a drag) selects the nearest event at that time.
         const targetMs = xToTime(xA, plotLeft, plotWidth);
@@ -574,5 +631,5 @@
     };
   }
 
-  root.PingChart = { createTimelineChart };
+  root.LogChart = { createTimelineChart };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

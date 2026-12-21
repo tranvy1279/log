@@ -48,12 +48,8 @@ test('filters by date/time range and event types accurately', () => {
   assert.equal(res.entries[3].lineNo, 9);
 });
 
-test('filters by latency bounds, search regex, and transition-only mode', () => {
+test('filters by search regex and transition-only mode', () => {
   const ds = parseText(FIXTURE_LOG);
-
-  const highLat = filterEntries(ds.entries, { minLatencyMs: 10 });
-  assert.equal(highLat.entries.length, 1);
-  assert.equal(highLat.entries[0].latencyMs, 15);
 
   const regexRes = filterEntries(ds.entries, { search: '/timed\\s+out/i' });
   assert.equal(regexRes.entries.length, 2);
@@ -75,11 +71,9 @@ test('computes KPI stats and detects outages and logging gaps', () => {
   assert.equal(stats.counts.total, 10);
   assert.equal(stats.counts.reply, 6);
   assert.equal(stats.counts.errorTotal, 4);
-  assert.equal(stats.availabilityPct, 60);
-  assert.equal(stats.lossPct, 40);
-  assert.equal(stats.minLatencyMs, 0);
-  assert.equal(stats.maxLatencyMs, 15);
-  assert.equal(stats.subMsCount, 1);
+  assert.equal(stats.sourceCount, 1);
+  assert.ok(stats.durationMs > 0);
+  assert.equal(stats.availabilityPct, undefined);
 
   const inc = detectIncidents(ds.entries);
   assert.equal(inc.outages.length, 1);
@@ -101,6 +95,57 @@ test('exports filtered logs cleanly to TXT and CSV', () => {
   assert.equal(txt.split('\r\n').length, 2);
 
   const csv = exportToCsv(slice);
-  assert.ok(csv.startsWith('\uFEFFLine,Timestamp,EventType,Host,LatencyMs,Bytes,TTL,Message'));
+  assert.ok(csv.startsWith('\uFEFFLine,Timestamp,EventType,Level,Source,Format,Host,Message'));
   assert.match(csv, /192\.168\.1\.1/);
+});
+
+test('search exclusion syntax and generic severity error counting', () => {
+  const ds = parseText([
+    '2026-12-20 15:04:05 INFO healthcheck ok',
+    '2026-12-20 15:04:06 ERROR database timeout',
+    '2026-12-20 15:04:07 ERROR healthcheck failed',
+    '2026-12-20 15:04:08 FATAL out of memory',
+    '2026-12-20 15:04:09 WARN slow query',
+    '2026-12-20 15:04:10 INFO recovered',
+  ].join('\n'));
+
+  const excluded = filterEntries(ds.entries, { search: 'error -healthcheck' });
+  assert.equal(excluded.entries.length, 1);
+  assert.match(excluded.entries[0].message, /database timeout/);
+
+  const onlyExclude = filterEntries(ds.entries, { search: '-healthcheck' });
+  assert.equal(onlyExclude.entries.length, 4);
+
+  const stats = computeStats(ds.entries);
+  assert.equal(stats.counts.error, 2);
+  assert.equal(stats.counts.fatal, 1);
+  assert.equal(stats.counts.warning, 1);
+  assert.equal(stats.counts.errorTotal, 3);
+  assert.equal(stats.sourceCount, 0); // generic lines carry no source
+
+  const inc = detectIncidents(ds.entries);
+  assert.equal(inc.outages.length, 1);
+  assert.equal(inc.outages[0].count, 3);
+  assert.equal(inc.outages[0].breakdown.error, 2);
+  assert.equal(inc.outages[0].breakdown.fatal, 1);
+  assert.ok(inc.outages[0].recoveredAtMs !== null);
+});
+
+test('host filter matches source and bookmark filter keeps marked lines', () => {
+  const ds = parseText([
+    '{"time":1797750000000,"level":"info","msg":"a","service":"api"}',
+    '{"time":1797750001000,"level":"error","msg":"b","service":"worker"}',
+    '{"time":1797750002000,"level":"info","msg":"c","service":"api"}',
+  ].join('\n'), { fileName: 'app.jsonl' });
+
+  const bySource = filterEntries(ds.entries, { host: 'api' });
+  assert.equal(bySource.entries.length, 2);
+
+  const key = `app.jsonl:2:${ds.entries[1].timestampMs}`;
+  const bookmarked = filterEntries(ds.entries, {
+    onlyBookmarks: true,
+    bookmarkedKeys: new Set([key]),
+  });
+  assert.equal(bookmarked.entries.length, 1);
+  assert.equal(bookmarked.entries[0].message, 'b');
 });

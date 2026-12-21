@@ -4,79 +4,101 @@
   const { parseText, createStreamParser, mergeParsedDatasets } = window.LogParser;
   const { filterEntries, computeStats, detectIncidents, exportToTxt, exportToCsv } =
     window.LogAnalytics;
-  const { createTimelineChart } = window.PingChart;
+  const { createTimelineChart } = window.LogChart;
 
   const ROW_HEIGHT = 34;
   const OVERSCAN = 12;
   const CHUNK_BYTES = 2 * 1024 * 1024;
 
   const EVENT_LABELS = {
-    reply: 'Reply',
-    general_failure: 'General failure',
-    timeout: 'Timed out',
-    unreachable: 'Unreachable',
+    fatal: 'Fatal',
+    error: 'Error',
+    general_failure: 'Error',
+    timeout: 'Timeout',
+    unreachable: 'Không kết nối được',
+    warning: 'Warning',
+    reply: 'OK',
+    info: 'Info',
+    debug: 'Debug',
     other: 'Khác',
   };
+  const TYPE_ORDER = [
+    'fatal', 'error', 'general_failure', 'timeout', 'unreachable',
+    'warning', 'reply', 'info', 'debug', 'other',
+  ];
+  const ERROR_TYPE_LIST = [
+    'fatal', 'error', 'general_failure', 'timeout', 'unreachable',
+  ];
+  const FORMAT_LABELS = {
+    ping: 'Mạng (Windows)',
+    json: 'JSON Lines',
+    logfmt: 'logfmt',
+    syslog: 'Syslog',
+    'apache-access': 'Apache access',
+    'apache-error': 'Apache error',
+    generic: 'Timestamp + level',
+    plain: 'Severity thuần',
+  };
+  const BOOKMARK_STORAGE_KEY = 'logchecker.bookmarks.v1';
+  const RECENT_RANGES_STORAGE_KEY = 'logchecker.recentRanges.v1';
+  const PRESET_LABELS = {
+    all: 'Toàn bộ',
+    '15m': '15 phút cuối',
+    '1h': '1 giờ cuối',
+    '6h': '6 giờ cuối',
+    '24h': '24 giờ cuối',
+  };
+
+  function loadRecentRanges() {
+    try {
+      const raw = window.localStorage.getItem(RECENT_RANGES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (r) =>
+            r &&
+            Number.isFinite(r.startMs) &&
+            Number.isFinite(r.endMs) &&
+            r.endMs >= r.startMs
+        )
+        .slice(0, 5);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function loadBookmarks() {
+    try {
+      const raw = window.localStorage.getItem(BOOKMARK_STORAGE_KEY);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
 
   const SAMPLE_LOG = [
-    '18-Dec-26 14:51:46.77 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
-    '18-Dec-26 14:51:47.85 - Reply from 192.168.1.1: bytes=32 time=6ms TTL=64',
-    '18-Dec-26 14:51:48.95 - Reply from 192.168.1.1: bytes=32 time=7ms TTL=64',
-    '18-Dec-26 14:51:50.07 - Reply from 192.168.1.1: bytes=32 time=8ms TTL=64',
-    '18-Dec-26 14:51:51.20 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
-    '18-Dec-26 14:51:52.32 - Reply from 192.168.1.1: bytes=32 time=8ms TTL=64',
-    '18-Dec-26 14:51:53.44 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:51:54.57 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:51:55.72 - Reply from 192.168.1.1: bytes=32 time=9ms TTL=64',
-    '18-Dec-26 14:53:50.01 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:53:51.12 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:53:52.21 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
-    '18-Dec-26 14:53:53.29 - Reply from 192.168.1.1: bytes=32 time=6ms TTL=64',
-    '18-Dec-26 14:53:54.39 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:53:55.45 - Reply from 192.168.1.1: bytes=32 time=2ms TTL=64',
-    '18-Dec-26 14:53:56.56 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:53:57.64 - Reply from 192.168.1.1: bytes=32 time=5ms TTL=64',
-    '18-Dec-26 14:53:58.76 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:53:59.92 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:54:01.17 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:54:02.31 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:54:03.44 - Reply from 192.168.1.1: bytes=32 time=3ms TTL=64',
-    '18-Dec-26 14:54:04.53 - Reply from 192.168.1.1: bytes=32 time=4ms TTL=64',
-    '18-Dec-26 14:54:05.63 - Reply from 192.168.1.1: bytes=32 time=7ms TTL=64',
-    '18-Dec-26 14:54:06.70 - General failure.',
-    '18-Dec-26 14:54:07.89 - General failure.',
-    '18-Dec-26 14:54:09.05 - General failure.',
-    '18-Dec-26 14:54:10.16 - General failure.',
-    '18-Dec-26 14:54:11.37 - General failure.',
-    '18-Dec-26 14:54:12.53 - General failure.',
-    '18-Dec-26 14:54:13.70 - General failure.',
-    '18-Dec-26 14:54:15.13 - General failure.',
-    '18-Dec-26 14:54:16.30 - General failure.',
-    '18-Dec-26 14:54:17.43 - General failure.',
-    '18-Dec-26 14:54:18.64 - General failure.',
-    '18-Dec-26 14:54:19.81 - General failure.',
-    '18-Dec-26 14:54:20.94 - General failure.',
-    '18-Dec-26 14:54:22.15 - General failure.',
-    '18-Dec-26 14:54:23.28 - General failure.',
-    '18-Dec-26 14:54:24.35 - General failure.',
-    '18-Dec-26 14:54:25.44 - General failure.',
-    '18-Dec-26 14:54:26.53 - General failure.',
-    '18-Dec-26 14:54:27.64 - General failure.',
-    '18-Dec-26 14:54:28.84 - General failure.',
-    '18-Dec-26 14:54:30.05 - General failure.',
-    '18-Dec-26 14:54:31.20 - General failure.',
-    '18-Dec-26 14:54:32.41 - General failure.',
-    '18-Dec-26 14:54:33.59 - General failure.',
-    '18-Dec-26 14:54:34.78 - General failure.',
-    '18-Dec-26 14:54:35.95 - General failure.',
-    '18-Dec-26 14:54:37.17 - General failure.',
-    '18-Dec-26 14:54:38.33 - General failure.',
-    '18-Dec-26 14:54:39.50 - Request timed out.',
-    '18-Dec-26 14:54:42.31 - Request timed out.',
-    '18-Dec-26 14:54:45.30 - Request timed out.',
-    '18-Dec-26 14:54:48.34 - Request timed out.',
-    '18-Dec-26 14:54:51.30 - Request timed out.',
-    '18-Dec-26 14:54:54.27 - Request timed out.',
+    '2026-12-18 14:51:46,120 INFO [main] com.example.orders.OrderService - service started, profile=production',
+    '{"time":"2026-12-18T14:51:47+07:00","level":"info","msg":"user login succeeded","service":"auth","user":"vy"}',
+    'level=info ts=2026-12-18T14:51:48+07:00 msg="scheduled job finished" app=worker duration_ms=842',
+    'Dec 18 14:51:49 srv-app-01 systemd[1]: Started Daily Cleanup Timer',
+    '10.0.0.10 - vy [18/Dec/2026:14:51:50 +0700] "GET /api/orders HTTP/1.1" 200 2314 "-" "Mozilla/5.0"',
+    '2026-12-18 14:51:52,410 DEBUG [pool-2] com.example.db.ConnectionPool - acquired connection id=17',
+    '2026-12-18 14:52:10,005 WARN [main] com.example.cache.CacheManager - cache hit ratio below threshold: 0.62',
+    '{"time":"2026-12-18T14:52:31+07:00","level":"warn","msg":"slow query detected","service":"database","duration_ms":1840}',
+    'level=error ts=2026-12-18T14:53:02+07:00 msg="payment gateway request failed" app=billing code=502',
+    '2026-12-18 14:53:04,778 ERROR [http-nio-8080-exec-4] com.example.api.OrderController - failed to create order id=9912',
+    'java.lang.IllegalStateException: inventory reservation expired',
+    '\tat com.example.orders.OrderService.reserve(OrderService.java:148)',
+    '\tat com.example.api.OrderController.create(OrderController.java:67)',
+    'Dec 18 14:53:20 srv-app-01 kernel: [123456.789] EXT4-fs warning: mounting filesystem with errors',
+    '10.0.0.11 - - [18/Dec/2026:14:53:41 +0700] "POST /api/orders HTTP/1.1" 503 512 "-" "curl/8.0"',
+    '10.0.0.11 - - [18/Dec/2026:14:53:44 +0700] "GET /api/health HTTP/1.1" 404 128 "-" "curl/8.0"',
+    '<131>1 2026-12-18T14:54:02+07:00 srv-db-01 postgres 4211 - - checkpoint starting: time',
+    '2026-12-18 14:54:30,900 FATAL [main] com.example.App - unable to open data directory, shutting down',
+    'ERROR plain severity line without timestamp (legacy tool output)',
+    '2026-12-18 14:56:00,000 INFO [main] com.example.App - service recovered and accepting requests',
+    '{"time":"2026-12-18T14:56:05+07:00","level":"info","msg":"health check passed","service":"api"}',
   ].join('\r\n');
 
   const els = {
@@ -92,6 +114,7 @@
     fileNameLabel: document.getElementById('fileNameLabel'),
     fileRangeLabel: document.getElementById('fileRangeLabel'),
     unparsedBadge: document.getElementById('unparsedBadge'),
+    formatLabel: document.getElementById('formatLabel'),
 
     parseProgressWrap: document.getElementById('parseProgressWrap'),
     parseProgressFill: document.getElementById('parseProgressFill'),
@@ -104,9 +127,26 @@
     toast: document.getElementById('toast'),
 
     startDate: document.getElementById('startDate'),
-    startTime: document.getElementById('startTime'),
+    startHour: document.getElementById('startHour'),
+    startMinute: document.getElementById('startMinute'),
+    startSecond: document.getElementById('startSecond'),
     endDate: document.getElementById('endDate'),
-    endTime: document.getElementById('endTime'),
+    endHour: document.getElementById('endHour'),
+    endMinute: document.getElementById('endMinute'),
+    endSecond: document.getElementById('endSecond'),
+    timePicker: document.getElementById('timePicker'),
+    btnTimeRange: document.getElementById('btnTimeRange'),
+    timeRangeLabel: document.getElementById('timeRangeLabel'),
+    timeRangePopover: document.getElementById('timeRangePopover'),
+    recentRangesWrap: document.getElementById('recentRangesWrap'),
+    recentRanges: document.getElementById('recentRanges'),
+    btnApplyRange: document.getElementById('btnApplyRange'),
+    btnCancelRange: document.getElementById('btnCancelRange'),
+    btnClampRange: document.getElementById('btnClampRange'),
+    btnSwapRange: document.getElementById('btnSwapRange'),
+    rangeAvailable: document.getElementById('rangeAvailable'),
+    rangeWarning: document.getElementById('rangeWarning'),
+    rangeWarningText: document.getElementById('rangeWarningText'),
     timePresets: document.getElementById('timePresets'),
     dayPillsGroup: document.getElementById('dayPillsGroup'),
     dayPills: document.getElementById('dayPills'),
@@ -114,41 +154,41 @@
     eventTypeChips: document.getElementById('eventTypeChips'),
     btnTypeAll: document.getElementById('btnTypeAll'),
     btnTypeErrors: document.getElementById('btnTypeErrors'),
-    btnTypeReply: document.getElementById('btnTypeReply'),
-    chipOther: document.getElementById('chipOther'),
-    countReply: document.getElementById('countReply'),
-    countGeneralFailure: document.getElementById('countGeneralFailure'),
-    countTimeout: document.getElementById('countTimeout'),
-    countUnreachable: document.getElementById('countUnreachable'),
-    countOther: document.getElementById('countOther'),
+    btnTypeWarning: document.getElementById('btnTypeWarning'),
 
-    minLatency: document.getElementById('minLatency'),
-    maxLatency: document.getElementById('maxLatency'),
     hostFilter: document.getElementById('hostFilter'),
     searchInput: document.getElementById('searchInput'),
     btnSearch: document.getElementById('btnSearch'),
+    btnFindPrev: document.getElementById('btnFindPrev'),
+    btnFindNext: document.getElementById('btnFindNext'),
+    onlyBookmarks: document.getElementById('onlyBookmarks'),
     onlyTransitions: document.getElementById('onlyTransitions'),
     btnResetFilters: document.getElementById('btnResetFilters'),
 
     kpiTotal: document.getElementById('kpiTotal'),
     kpiDuration: document.getElementById('kpiDuration'),
-    kpiReply: document.getElementById('kpiReply'),
-    kpiAvailability: document.getElementById('kpiAvailability'),
     kpiErrors: document.getElementById('kpiErrors'),
     kpiErrorBreakdown: document.getElementById('kpiErrorBreakdown'),
-    kpiLatencyAvg: document.getElementById('kpiLatencyAvg'),
-    kpiLatencyMinMax: document.getElementById('kpiLatencyMinMax'),
-    kpiJitter: document.getElementById('kpiJitter'),
+    kpiWarnings: document.getElementById('kpiWarnings'),
+    kpiWarningShare: document.getElementById('kpiWarningShare'),
+    kpiInfoDebug: document.getElementById('kpiInfoDebug'),
+    kpiInfoBreakdown: document.getElementById('kpiInfoBreakdown'),
+    kpiSources: document.getElementById('kpiSources'),
     kpiIncidentsCount: document.getElementById('kpiIncidentsCount'),
 
     timelineCanvas: document.getElementById('timelineCanvas'),
     chartTooltip: document.getElementById('chartTooltip'),
     chartBody: document.getElementById('chartBody'),
+    btnZoomOut: document.getElementById('btnZoomOut'),
     btnResetZoom: document.getElementById('btnResetZoom'),
     btnToggleChart: document.getElementById('btnToggleChart'),
     selectedEventBar: document.getElementById('selectedEventBar'),
     selectedEventText: document.getElementById('selectedEventText'),
     btnClearSelection: document.getElementById('btnClearSelection'),
+    btnGoDetail: document.getElementById('btnGoDetail'),
+    btnBookmark: document.getElementById('btnBookmark'),
+    tabIncidentsCount: document.getElementById('tabIncidentsCount'),
+    tabDetailCount: document.getElementById('tabDetailCount'),
 
     incidentsSummary: document.getElementById('incidentsSummary'),
     incidentsList: document.getElementById('incidentsList'),
@@ -168,6 +208,7 @@
     dataset: null,
     rangeStartMs: null,
     rangeEndMs: null,
+    zoomHistory: [],
     activePreset: 'all',
     activeDay: null,
     gapThresholdMs: 10000,
@@ -177,6 +218,10 @@
     appliedSearch: '',
     selectedEntryKey: null,
     selectedIncidentKey: null,
+    activeTab: 'overview',
+    tabHistory: [],
+    bookmarks: loadBookmarks(),
+    recentRanges: loadRecentRanges(),
     chartCollapsed: false,
     dragDepth: 0,
     toastTimer: null,
@@ -184,11 +229,15 @@
 
   const chart = createTimelineChart(els.timelineCanvas, els.chartTooltip, {
     onRangeSelect: (t1, t2) => {
+      pushZoomHistory();
       appState.activePreset = null;
       appState.activeDay = null;
       setTimeRange(t1, t2, true);
       updatePresetHighlight();
       applyFiltersAndRender();
+    },
+    onZoomOut: (factor) => {
+      zoomOut(factor);
     },
     onEventSelect: (entry) => {
       selectEntry(entry, { scrollTable: true });
@@ -210,6 +259,7 @@
       `#${entry.lineNo} • ${entry.rawTimestamp} • ${label}${hostText} • ${entry.message}`;
     els.selectedEventText.title = entry.raw;
     els.selectedEventBar.hidden = false;
+    updateBookmarkButton();
 
     const idx = appState.filteredEntries.findIndex(
       (e) => entryKey(e) === appState.selectedEntryKey
@@ -243,6 +293,62 @@
     renderVirtualRows();
   }
 
+  function updateBookmarkButton() {
+    const marked =
+      appState.selectedEntryKey &&
+      appState.bookmarks.has(appState.selectedEntryKey);
+    els.btnBookmark.textContent = marked ? '★ Đã bookmark' : '☆ Bookmark';
+  }
+
+  function toggleBookmarkSelected() {
+    if (!appState.selectedEntryKey) {
+      showToast('Chọn một sự kiện trước rồi mới bookmark (phím B)');
+      return;
+    }
+    const key = appState.selectedEntryKey;
+    if (appState.bookmarks.has(key)) {
+      appState.bookmarks.delete(key);
+      showToast('Đã bỏ bookmark');
+    } else {
+      appState.bookmarks.add(key);
+      showToast('Đã bookmark sự kiện (★)');
+    }
+    try {
+      window.localStorage.setItem(
+        BOOKMARK_STORAGE_KEY,
+        JSON.stringify(Array.from(appState.bookmarks))
+      );
+    } catch (_) {
+      // localStorage may be unavailable (file:// restrictions); the
+      // bookmark still applies for this session.
+    }
+    updateBookmarkButton();
+    if (els.onlyBookmarks.checked) {
+      applyFiltersAndRender();
+    } else {
+      renderVirtualRows();
+    }
+  }
+
+  function jumpToMatch(direction) {
+    const entries = appState.filteredEntries;
+    if (entries.length === 0) {
+      showToast('Không có kết quả nào để nhảy tới');
+      return;
+    }
+    const currentIdx = entries.findIndex(
+      (e) => entryKey(e) === appState.selectedEntryKey
+    );
+    let nextIdx;
+    if (currentIdx === -1) {
+      nextIdx = direction > 0 ? 0 : entries.length - 1;
+    } else {
+      nextIdx = (currentIdx + direction + entries.length) % entries.length;
+    }
+    switchTab('detail');
+    selectEntry(entries[nextIdx], { scrollTable: true });
+  }
+
   function updateSearchPending() {
     const pending = els.searchInput.value !== appState.appliedSearch;
     els.btnSearch.classList.toggle('pending', pending);
@@ -255,6 +361,48 @@
     appState.appliedSearch = els.searchInput.value;
     updateSearchPending();
     applyFiltersAndRender();
+    if (appState.appliedSearch.trim()) {
+      switchTab('detail');
+    }
+  }
+
+  const TAB_NAMES = ['overview', 'incidents', 'detail'];
+
+  function switchTab(name, options) {
+    if (!TAB_NAMES.includes(name)) return;
+    const pushHistory = !options || options.pushHistory !== false;
+    if (name !== appState.activeTab && pushHistory) {
+      appState.tabHistory.push(appState.activeTab);
+    }
+    appState.activeTab = name;
+    for (const tabName of TAB_NAMES) {
+      document.getElementById(`tab-${tabName}`).hidden = tabName !== name;
+    }
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === name);
+    });
+    updateBackButtons();
+    if (name === 'overview') {
+      requestAnimationFrame(() => chart.render());
+    } else if (name === 'detail') {
+      renderVirtualRows();
+    }
+  }
+
+  function goBackTab() {
+    const prev = appState.tabHistory.pop();
+    if (!prev) return;
+    switchTab(prev, { pushHistory: false });
+  }
+
+  function updateBackButtons() {
+    const hasHistory = appState.tabHistory.length > 0;
+    document.querySelectorAll('[data-back]').forEach((btn) => {
+      btn.disabled = !hasHistory;
+      btn.title = hasHistory
+        ? 'Trở về tab trước (Alt+←)'
+        : 'Chưa có tab trước để trở về';
+    });
   }
 
   function showToast(msg) {
@@ -332,6 +480,10 @@
     const hh = rawTime[0] || 0;
     const mm = rawTime[1] || 0;
     const ss = rawTime[2] || 0;
+    // 24h clock only: reject 24:00, 13:60, AM/PM leftovers, etc.
+    if (rawTime.some(Number.isNaN) || hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) {
+      return null;
+    }
     const ms = isEnd ? 999 : 0;
 
     return new Date(dateParts[0], dateParts[1] - 1, dateParts[2], hh, mm, ss, ms).getTime();
@@ -348,17 +500,490 @@
 
     if (syncInputs) {
       els.startDate.value = formatDateInput(clampedStart);
-      els.startTime.value = formatTimeInput(clampedStart);
+      setTime24Value('start', clampedStart);
       els.endDate.value = formatDateInput(clampedEnd);
-      els.endTime.value = formatTimeInput(clampedEnd);
+      setTime24Value('end', clampedEnd);
     }
 
     const isZoomed =
       clampedStart > ds.minTimestampMs + 999 || clampedEnd < ds.maxTimestampMs - 999;
     els.btnResetZoom.hidden = !isZoomed;
+    els.btnZoomOut.hidden = !isZoomed;
+    updateTimeRangeLabel();
+    if (syncInputs) updateRangePending();
+  }
+
+  // Grafana-style compact field: always shows the applied range, prefixed
+  // with the quick-range label while a preset is active.
+  function updateTimeRangeLabel() {
+    if (appState.rangeStartMs === null || appState.rangeEndMs === null) {
+      els.timeRangeLabel.textContent = 'Chọn khoảng thời gian';
+      return;
+    }
+    const presetLabel = PRESET_LABELS[appState.activePreset];
+    const rangeText =
+      `${formatFullDateTime(appState.rangeStartMs)} → ` +
+      formatFullDateTime(appState.rangeEndMs);
+    els.timeRangeLabel.textContent = presetLabel
+      ? `${presetLabel} • ${rangeText}`
+      : rangeText;
+    els.btnTimeRange.title = `Khoảng thời gian đang xem: ${rangeText}`;
+  }
+
+  function syncRangeInputsToApplied() {
+    if (appState.rangeStartMs === null || appState.rangeEndMs === null) return;
+    els.startDate.value = formatDateInput(appState.rangeStartMs);
+    setTime24Value('start', appState.rangeStartMs);
+    els.endDate.value = formatDateInput(appState.rangeEndMs);
+    setTime24Value('end', appState.rangeEndMs);
+    updateRangePending();
+  }
+
+  function openTimePicker() {
+    syncRangeInputsToApplied();
+    renderRecentRanges();
+    els.timeRangePopover.hidden = false;
+    els.btnTimeRange.setAttribute('aria-expanded', 'true');
+  }
+
+  // Closing without applying discards pending edits (Grafana behaviour):
+  // inputs are restored to the applied range.
+  function closeTimePicker(options) {
+    if (els.timeRangePopover.hidden) return;
+    els.timeRangePopover.hidden = true;
+    els.btnTimeRange.setAttribute('aria-expanded', 'false');
+    if (!options || options.restore !== false) syncRangeInputsToApplied();
+  }
+
+  function toggleTimePicker() {
+    if (els.timeRangePopover.hidden) openTimePicker();
+    else closeTimePicker();
+  }
+
+  function recordRecentRange(startMs, endMs) {
+    const rest = appState.recentRanges.filter(
+      (r) => r.startMs !== startMs || r.endMs !== endMs
+    );
+    appState.recentRanges = [{ startMs, endMs }, ...rest].slice(0, 5);
+    try {
+      window.localStorage.setItem(
+        RECENT_RANGES_STORAGE_KEY,
+        JSON.stringify(appState.recentRanges)
+      );
+    } catch (_) {
+      // localStorage may be unavailable; recent ranges stay in-memory.
+    }
+    renderRecentRanges();
+  }
+
+  function renderRecentRanges() {
+    const ranges = appState.recentRanges;
+    els.recentRangesWrap.hidden = ranges.length === 0;
+    els.recentRanges.innerHTML = '';
+    for (const r of ranges) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'recent-range-btn';
+      btn.dataset.startMs = String(r.startMs);
+      btn.dataset.endMs = String(r.endMs);
+      btn.textContent =
+        `${formatFullDateTime(r.startMs)} → ${formatFullDateTime(r.endMs)}`;
+      btn.title = btn.textContent;
+      els.recentRanges.appendChild(btn);
+    }
+  }
+
+  function applyRecentRange(startMs, endMs) {
+    const ds = appState.dataset;
+    if (!ds) return;
+    pushZoomHistory();
+    appState.activePreset = null;
+    appState.activeDay = null;
+    setTimeRange(startMs, endMs, true);
+    if (
+      appState.rangeStartMs !== startMs ||
+      appState.rangeEndMs !== endMs
+    ) {
+      showToast(
+        '⚠ Khoảng đã lưu vượt dữ liệu hiện có, đã cắt về khoảng dữ liệu thật.'
+      );
+    }
+    recordRecentRange(appState.rangeStartMs, appState.rangeEndMs);
+    updatePresetHighlight();
+    applyFiltersAndRender();
+    closeTimePicker({ restore: false });
+  }
+
+  // Zoom history: every zoom-in (chart drag, incident click) remembers the
+  // previous range so Zoom out steps back one level at a time.
+  function pushZoomHistory() {
+    if (appState.rangeStartMs === null || appState.rangeEndMs === null) return;
+    appState.zoomHistory.push({
+      startMs: appState.rangeStartMs,
+      endMs: appState.rangeEndMs,
+    });
+    if (appState.zoomHistory.length > 50) appState.zoomHistory.shift();
+  }
+
+  // Zoom out. Without a factor (Zoom out button) it steps back one
+  // history level, or expands x2 when there is no history. With a factor
+  // (drag left on the chart) the span grows by that factor around the
+  // current center; if that reaches the previous history range, that
+  // range is restored exactly and popped.
+  function zoomOut(factor) {
+    const ds = appState.dataset;
+    if (!ds || appState.rangeStartMs === null) return;
+    const span = Math.max(1000, appState.rangeEndMs - appState.rangeStartMs);
+    const center = (appState.rangeStartMs + appState.rangeEndMs) / 2;
+    appState.activePreset = null;
+    appState.activeDay = null;
+
+    if (typeof factor === 'number' && factor > 1) {
+      const targetSpan = span * factor;
+      const prev = appState.zoomHistory[appState.zoomHistory.length - 1];
+      if (prev && targetSpan >= prev.endMs - prev.startMs) {
+        appState.zoomHistory.pop();
+        setTimeRange(prev.startMs, prev.endMs, true);
+      } else {
+        // Expand around the center, shifting back inside the data range
+        // so the span is preserved near the edges.
+        const fullSpan = ds.maxTimestampMs - ds.minTimestampMs;
+        let start = center - targetSpan / 2;
+        let end = center + targetSpan / 2;
+        if (targetSpan >= fullSpan) {
+          start = ds.minTimestampMs;
+          end = ds.maxTimestampMs;
+        } else if (start < ds.minTimestampMs) {
+          end += ds.minTimestampMs - start;
+          start = ds.minTimestampMs;
+        } else if (end > ds.maxTimestampMs) {
+          start -= end - ds.maxTimestampMs;
+          end = ds.maxTimestampMs;
+        }
+        setTimeRange(start, end, true);
+      }
+    } else {
+      const prev = appState.zoomHistory.pop();
+      if (prev) {
+        setTimeRange(prev.startMs, prev.endMs, true);
+      } else {
+        // No history (range came from a preset/manual pick): expand x2
+        // around the center, clamped to the available data range.
+        setTimeRange(center - span, center + span, true);
+      }
+    }
+    if (
+      appState.rangeStartMs <= ds.minTimestampMs + 999 &&
+      appState.rangeEndMs >= ds.maxTimestampMs - 999
+    ) {
+      appState.activePreset = 'all';
+      appState.zoomHistory = [];
+    }
+    updatePresetHighlight();
+    applyFiltersAndRender();
+  }
+
+  function formatFullDateTime(ms) {
+    const d = new Date(ms);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    return `${dd}/${mo}/${d.getFullYear()} ${formatClock(ms)}`;
+  }
+
+  // Segmented 24h time input: HH : MM : SS as three editable segments.
+  // Native <input type=time> follows browser locale and may show 12h AM/PM,
+  // so the picker uses plain segment inputs forced to 24h. Hour 00-23,
+  // minute/second 00-59; out-of-range typed values are rejected (revert +
+  // red flash), never silently clamped. Mouse wheel / ArrowUp / ArrowDown
+  // step a segment with wrap-around.
+  const TIME_SEGMENTS = [
+    { key: 'Hour', max: 23 },
+    { key: 'Minute', max: 59 },
+    { key: 'Second', max: 59 },
+  ];
+
+  function timeSegmentEls(prefix) {
+    return TIME_SEGMENTS.map((seg) => els[prefix + seg.key]);
+  }
+
+  function getTime24Value(prefix) {
+    return timeSegmentEls(prefix)
+      .map((input) => input.dataset.value || '00')
+      .join(':');
+  }
+
+  function setTime24Value(prefix, msOrString) {
+    let parts;
+    if (typeof msOrString === 'number') {
+      const d = new Date(msOrString);
+      parts = [d.getHours(), d.getMinutes(), d.getSeconds()];
+    } else {
+      parts = String(msOrString).split(':').map(Number);
+    }
+    timeSegmentEls(prefix).forEach((input, i) => {
+      const value = String(parts[i] || 0).padStart(2, '0');
+      input.value = value;
+      input.dataset.value = value;
+      input.dataset.typing = '';
+    });
+  }
+
+  function flashInvalidSegment(input) {
+    input.classList.add('invalid');
+    setTimeout(() => input.classList.remove('invalid'), 600);
+  }
+
+  function commitSegment(input, numericValue) {
+    const value = String(numericValue).padStart(2, '0');
+    input.value = value;
+    input.dataset.value = value;
+    input.dataset.typing = '';
+  }
+
+  function stepSegment(input, max, delta) {
+    const current = Number(input.dataset.value || 0);
+    const next = ((current + delta) % (max + 1) + (max + 1)) % (max + 1);
+    commitSegment(input, next);
+    input.select();
+    updateRangePending();
+  }
+
+  function setupTimeSegments(prefix) {
+    const inputs = timeSegmentEls(prefix);
+    inputs.forEach((input, index) => {
+      const max = TIME_SEGMENTS[index].max;
+      input.dataset.value = input.value || '00';
+      input.dataset.typing = '';
+
+      input.addEventListener('focus', () => input.select());
+      input.addEventListener('click', () => input.select());
+
+      // Scroll to change: wheel up +1, down -1, Shift = +/-10, wraps.
+      input.addEventListener(
+        'wheel',
+        (ev) => {
+          ev.preventDefault();
+          if (document.activeElement !== input) input.focus();
+          const step = (ev.shiftKey ? 10 : 1) * (ev.deltaY < 0 ? 1 : -1);
+          stepSegment(input, max, step);
+        },
+        { passive: false }
+      );
+
+      input.addEventListener('keydown', (ev) => {
+        if (/^[0-9]$/.test(ev.key)) {
+          ev.preventDefault();
+          const typing = input.dataset.typing || '';
+          const candidateText = typing + ev.key;
+          const candidate = Number(candidateText);
+          if (candidate > max) {
+            // Reject out-of-range: keep previous valid value, flash red.
+            flashInvalidSegment(input);
+            input.dataset.typing = '';
+            input.value = input.dataset.value;
+            input.select();
+            return;
+          }
+          input.dataset.typing = candidateText;
+          input.value = candidateText.padStart(2, '0');
+          input.dataset.value = input.value;
+          if (candidateText.length === 2) {
+            input.dataset.typing = '';
+            const next = inputs[index + 1];
+            if (next) {
+              next.focus();
+              next.select();
+            } else {
+              input.select();
+            }
+          }
+          updateRangePending();
+          return;
+        }
+        if (ev.key === 'Backspace' || ev.key === 'Delete') {
+          ev.preventDefault();
+          if (input.value !== '' && input.dataset.typing !== 'cleared') {
+            input.value = '';
+            input.dataset.typing = 'cleared';
+          } else {
+            const prev = inputs[index - 1];
+            if (prev) {
+              prev.focus();
+              prev.select();
+            }
+          }
+          return;
+        }
+        if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          stepSegment(input, max, ev.shiftKey ? 10 : 1);
+          return;
+        }
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          stepSegment(input, max, ev.shiftKey ? -10 : -1);
+          return;
+        }
+        if (ev.key === 'ArrowLeft' && index > 0) {
+          ev.preventDefault();
+          inputs[index - 1].focus();
+          inputs[index - 1].select();
+          return;
+        }
+        if (ev.key === 'ArrowRight' && index < inputs.length - 1) {
+          ev.preventDefault();
+          inputs[index + 1].focus();
+          inputs[index + 1].select();
+        }
+      });
+
+      // Paste / IME fallback: accept only an in-range number.
+      input.addEventListener('input', () => {
+        const digits = input.value.replace(/\D/g, '').slice(0, 2);
+        if (digits === '') return;
+        if (Number(digits) > max) {
+          flashInvalidSegment(input);
+          input.value = input.dataset.value;
+          input.select();
+          return;
+        }
+        input.dataset.value = digits.padStart(2, '0');
+      });
+
+      input.addEventListener('blur', () => {
+        // Empty or half-typed segment restores the last valid value.
+        input.value = input.dataset.value || '00';
+        input.dataset.typing = '';
+        updateRangePending();
+      });
+    });
+  }
+
+  // Validate the pending time-range inputs against the data actually
+  // present in the loaded log. Returns {startMs, endMs, error, warnings}.
+  function validateRangeInputs() {
+    const ds = appState.dataset;
+    if (!ds) return { error: 'Chưa nạp file log' };
+    const sMs = parseDateTimeInputs(els.startDate.value, getTime24Value('start'), false);
+    const eMs = parseDateTimeInputs(els.endDate.value, getTime24Value('end'), true);
+    if (sMs === null || eMs === null) {
+      return { error: 'Chưa chọn đủ ngày, hoặc giờ không hợp lệ (định dạng 24h HH:MM:SS, giờ 00–23)' };
+    }
+    if (sMs > eMs) {
+      return {
+        startMs: sMs,
+        endMs: eMs,
+        reversed: true,
+        error: `Thời gian bắt đầu (${formatFullDateTime(sMs)}) đang sau thời gian kết thúc (${formatFullDateTime(eMs)})`,
+      };
+    }
+    const warnings = [];
+    if (sMs < ds.minTimestampMs) {
+      warnings.push(
+        `Bắt đầu ${formatFullDateTime(sMs)} sớm hơn dữ liệu đầu tiên ${formatFullDateTime(ds.minTimestampMs)}`
+      );
+    }
+    if (eMs > ds.maxTimestampMs) {
+      warnings.push(
+        `Kết thúc ${formatFullDateTime(eMs)} muộn hơn dữ liệu cuối cùng ${formatFullDateTime(ds.maxTimestampMs)}`
+      );
+    }
+    return { startMs: sMs, endMs: eMs, warnings };
+  }
+
+  // action: 'clamp' shows "Cắt về dữ liệu thật", 'swap' shows "Đảo Từ/Đến".
+  function showRangeWarning(text, action) {
+    els.rangeWarning.hidden = !text;
+    els.rangeWarningText.textContent = text ? `⚠ ${text}` : '';
+    els.btnClampRange.hidden = action !== 'clamp';
+    els.btnSwapRange.hidden = action !== 'swap';
+  }
+
+  function clampRangeInputs() {
+    const ds = appState.dataset;
+    if (!ds) return;
+    const v = validateRangeInputs();
+    if (v.startMs === undefined || v.endMs === undefined) return;
+    let start = Math.max(v.startMs, ds.minTimestampMs);
+    let end = Math.min(v.endMs, ds.maxTimestampMs);
+    // Selection entirely outside the data: fall back to the full range.
+    if (start > end) {
+      start = ds.minTimestampMs;
+      end = ds.maxTimestampMs;
+    }
+    els.startDate.value = formatDateInput(start);
+    setTime24Value('start', start);
+    els.endDate.value = formatDateInput(end);
+    setTime24Value('end', end);
+    updateRangePending();
+  }
+
+  function swapRangeInputs() {
+    const startDate = els.startDate.value;
+    const startTime = getTime24Value('start');
+    els.startDate.value = els.endDate.value;
+    setTime24Value('start', getTime24Value('end'));
+    els.endDate.value = startDate;
+    setTime24Value('end', startTime);
+    updateRangePending();
+  }
+
+  // Inputs differ from the applied range -> Áp dụng button glows, and any
+  // out-of-data selection is warned about immediately (not yet applied).
+  function updateRangePending() {
+    const sMs = parseDateTimeInputs(els.startDate.value, getTime24Value('start'), false);
+    const eMs = parseDateTimeInputs(els.endDate.value, getTime24Value('end'), true);
+    const pending =
+      sMs === null ||
+      eMs === null ||
+      Math.abs(sMs - (appState.rangeStartMs ?? 0)) > 999 ||
+      Math.abs(eMs - (appState.rangeEndMs ?? 0)) > 999;
+    els.btnApplyRange.classList.toggle('pending', Boolean(pending));
+    els.btnApplyRange.title = pending
+      ? 'Khoảng thời gian chưa áp dụng — bấm để xác nhận (Enter)'
+      : 'Áp dụng khoảng thời gian đã chọn (Enter)';
+    if (pending) {
+      const v = validateRangeInputs();
+      if (v.error) showRangeWarning(v.error, v.reversed ? 'swap' : null);
+      else if (v.warnings.length > 0) {
+        showRangeWarning(
+          `${v.warnings.join('. ')}. Khi áp dụng sẽ tự cắt về khoảng dữ liệu hiện có.`,
+          'clamp'
+        );
+      } else showRangeWarning('');
+    } else {
+      showRangeWarning('');
+    }
+  }
+
+  function applyRangeInputs() {
+    const ds = appState.dataset;
+    if (!ds) return;
+    const v = validateRangeInputs();
+    if (v.error) {
+      showRangeWarning(v.error, v.reversed ? 'swap' : null);
+      return;
+    }
+    pushZoomHistory();
+    appState.activePreset = null;
+    appState.activeDay = null;
+    // Clamp to the available data range; the popover closes on apply, so
+    // the clamp notice goes to a toast instead of the warning area.
+    setTimeRange(v.startMs, v.endMs, true);
+    showRangeWarning('');
+    if (v.warnings.length > 0) {
+      showToast(
+        `⚠ ${v.warnings.join('. ')}. Đã cắt về khoảng dữ liệu hiện có: ${formatFullDateTime(appState.rangeStartMs)} → ${formatFullDateTime(appState.rangeEndMs)}.`
+      );
+    }
+    recordRecentRange(appState.rangeStartMs, appState.rangeEndMs);
+    updatePresetHighlight();
+    applyFiltersAndRender();
+    closeTimePicker({ restore: false });
   }
 
   function updatePresetHighlight() {
+    updateTimeRangeLabel();
     const btns = els.timePresets.querySelectorAll('[data-preset]');
     btns.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === appState.activePreset);
@@ -384,6 +1009,21 @@
     checkboxes.forEach((cb) => {
       cb.checked = enabled.has(cb.value);
     });
+  }
+
+  function buildEventChips(types) {
+    els.eventTypeChips.innerHTML = '';
+    const present = TYPE_ORDER.filter((t) => types.includes(t));
+    for (const type of present) {
+      const label = document.createElement('label');
+      label.className = `event-chip ${type}`;
+      label.innerHTML =
+        `<input type="checkbox" value="${type}" checked />` +
+        '<span class="dot"></span>' +
+        `<span class="chip-name">${escapeHtml(EVENT_LABELS[type] || type)}</span>` +
+        `<span class="chip-count" data-count-for="${type}">0</span>`;
+      els.eventTypeChips.appendChild(label);
+    }
   }
 
   function buildDayPills(days) {
@@ -416,7 +1056,7 @@
   }
 
   function populateHosts(hosts) {
-    els.hostFilter.innerHTML = '<option value="all">Tất cả IP</option>';
+    els.hostFilter.innerHTML = '<option value="all">Tất cả nguồn</option>';
     if (!hosts || hosts.length <= 1) {
       els.hostFilter.hidden = true;
       els.hostFilter.value = 'all';
@@ -473,16 +1113,20 @@
       els.unparsedBadge.hidden = true;
     }
 
-    els.startDate.min = formatDateInput(dataset.minTimestampMs);
-    els.startDate.max = formatDateInput(dataset.maxTimestampMs);
-    els.endDate.min = formatDateInput(dataset.minTimestampMs);
-    els.endDate.max = formatDateInput(dataset.maxTimestampMs);
+    els.rangeAvailable.textContent =
+      `Dữ liệu hiện có: ${formatFullDateTime(dataset.minTimestampMs)} → ${formatFullDateTime(dataset.maxTimestampMs)}`;
+    showRangeWarning('');
 
     buildDayPills(dataset.days);
     populateHosts(dataset.hosts);
+    buildEventChips(dataset.types || []);
 
-    const hasOther = dataset.entries.some((e) => e.type === 'other');
-    els.chipOther.hidden = !hasOther;
+    const formatParts = Object.entries(dataset.formats || {})
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => `${FORMAT_LABELS[name] || name} ×${formatNumber(count)}`);
+    els.formatLabel.hidden = formatParts.length === 0;
+    els.formatLabel.textContent = formatParts.join(' • ');
+    els.formatLabel.title = 'Định dạng log tự nhận diện theo từng dòng';
 
     resetAllFilters();
   }
@@ -492,10 +1136,10 @@
     if (!ds) return;
     appState.activePreset = 'all';
     appState.activeDay = null;
+    appState.zoomHistory = [];
     setTimeRange(ds.minTimestampMs, ds.maxTimestampMs, true);
-    setSelectedEventTypes(['reply', 'general_failure', 'timeout', 'unreachable', 'other']);
-    els.minLatency.value = '';
-    els.maxLatency.value = '';
+    showRangeWarning('');
+    setSelectedEventTypes(ds.types || TYPE_ORDER);
     els.hostFilter.value = 'all';
     els.searchInput.value = '';
     appState.appliedSearch = '';
@@ -503,8 +1147,11 @@
     appState.selectedIncidentKey = null;
     chart.setSelected(null);
     els.selectedEventBar.hidden = true;
+    appState.tabHistory = [];
+    switchTab('overview', { pushHistory: false });
     updateSearchPending();
     els.onlyTransitions.checked = false;
+    els.onlyBookmarks.checked = false;
     updatePresetHighlight();
     applyFiltersAndRender();
   }
@@ -518,24 +1165,24 @@
       startMs: appState.rangeStartMs,
       endMs: appState.rangeEndMs,
       types: activeTypes,
-      minLatencyMs: els.minLatency.value,
-      maxLatencyMs: els.maxLatency.value,
       host: els.hostFilter.value,
       search: appState.appliedSearch,
       onlyTransitions: els.onlyTransitions.checked,
+      onlyBookmarks: els.onlyBookmarks.checked,
+      bookmarkedKeys: appState.bookmarks,
       gapThresholdMs: appState.gapThresholdMs,
     });
 
     appState.timeSlice = result.timeSlice;
     appState.filteredEntries = result.entries;
 
-    // Update type count badges
+    // Update type count badges on the dynamically built chips.
     const twc = result.timeWindowCounts;
-    els.countReply.textContent = formatNumber(twc.reply);
-    els.countGeneralFailure.textContent = formatNumber(twc.general_failure);
-    els.countTimeout.textContent = formatNumber(twc.timeout);
-    els.countUnreachable.textContent = formatNumber(twc.unreachable);
-    els.countOther.textContent = formatNumber(twc.other);
+    els.eventTypeChips
+      .querySelectorAll('[data-count-for]')
+      .forEach((span) => {
+        span.textContent = formatNumber(twc[span.dataset.countFor] || 0);
+      });
 
     // Compute stats & incidents over the selected time window
     const stats = computeStats(result.timeSlice);
@@ -565,37 +1212,39 @@
   function renderKpis(stats, incidents) {
     const c = stats.counts;
     els.kpiTotal.textContent = formatNumber(c.total);
-    els.kpiDuration.textContent = `Thời lượng: ${formatDuration(stats.durationMs)}`;
-
-    els.kpiReply.textContent = formatNumber(c.reply);
-    els.kpiAvailability.textContent =
-      stats.availabilityPct !== null
-        ? `Ổn định ${stats.availabilityPct.toFixed(1)}%`
-        : '—';
+    const perMinute =
+      stats.durationMs > 0 ? c.total / (stats.durationMs / 60000) : null;
+    els.kpiDuration.textContent =
+      `Thời lượng: ${formatDuration(stats.durationMs)}` +
+      (perMinute !== null ? ` • ${perMinute.toFixed(1)} sự kiện/phút` : '');
 
     els.kpiErrors.textContent = formatNumber(c.errorTotal);
-    const lossText =
-      stats.lossPct !== null ? `Mất gói ${stats.lossPct.toFixed(1)}%` : '—';
     const breakdownParts = [];
-    if (c.general_failure > 0) breakdownParts.push(`${c.general_failure} Gen. fail`);
-    if (c.timeout > 0) breakdownParts.push(`${c.timeout} Timed out`);
-    if (c.unreachable > 0) breakdownParts.push(`${c.unreachable} Unreach`);
-    els.kpiErrorBreakdown.textContent =
-      breakdownParts.length > 0 ? `${lossText} (${breakdownParts.join(', ')})` : lossText;
-
-    if (stats.avgLatencyMs !== null) {
-      const p95 = stats.p95LatencyMs !== null ? `${stats.p95LatencyMs.toFixed(1)}` : '—';
-      els.kpiLatencyAvg.textContent = `${stats.avgLatencyMs.toFixed(1)} / ${p95} ms`;
-      const minText = stats.subMsCount > 0 && stats.minLatencyMs === 0 ? '<1' : stats.minLatencyMs;
-      els.kpiLatencyMinMax.textContent = `Min ${minText} ms • Max ${stats.maxLatencyMs} ms`;
-    } else {
-      els.kpiLatencyAvg.textContent = '—';
-      els.kpiLatencyMinMax.textContent = 'Không có gói Reply';
+    for (const t of ERROR_TYPE_LIST) {
+      if (c[t] > 0) breakdownParts.push(`${formatNumber(c[t])} ${EVENT_LABELS[t]}`);
     }
+    els.kpiErrorBreakdown.textContent =
+      breakdownParts.join(', ') || 'Không có lỗi';
 
-    els.kpiJitter.textContent =
-      stats.jitterMs !== null ? `${stats.jitterMs.toFixed(2)} ms` : '—';
-    els.kpiIncidentsCount.textContent = `${incidents.outages.length} đợt mất kết nối • ${incidents.gaps.length} gián đoạn log`;
+    els.kpiWarnings.textContent = formatNumber(c.warning);
+    els.kpiWarningShare.textContent =
+      c.total > 0
+        ? `${((c.warning / c.total) * 100).toFixed(1)}% tổng sự kiện`
+        : '—';
+
+    const infoDebugOk = c.info + c.debug + c.reply;
+    els.kpiInfoDebug.textContent = formatNumber(infoDebugOk);
+    const infoParts = [];
+    if (c.info > 0) infoParts.push(`${formatNumber(c.info)} Info`);
+    if (c.debug > 0) infoParts.push(`${formatNumber(c.debug)} Debug`);
+    if (c.reply > 0) infoParts.push(`${formatNumber(c.reply)} OK`);
+    if (c.other > 0) infoParts.push(`${formatNumber(c.other)} Khác`);
+    els.kpiInfoBreakdown.textContent = infoParts.join(', ') || '—';
+
+    els.kpiSources.textContent = formatNumber(stats.sourceCount || 0);
+    els.kpiIncidentsCount.textContent = `${incidents.outages.length} đợt lỗi • ${incidents.gaps.length} gián đoạn log`;
+    const incidentTotal = incidents.outages.length + incidents.gaps.length;
+    els.tabIncidentsCount.textContent = incidentTotal > 0 ? `(${formatNumber(incidentTotal)})` : '';
   }
 
   function renderIncidents(incidents) {
@@ -603,9 +1252,9 @@
     list.innerHTML = '';
 
     if (incidents.incidents.length === 0) {
-      els.incidentsSummary.textContent = 'Không phát hiện mất kết nối hoặc gián đoạn log';
+      els.incidentsSummary.textContent = 'Không phát hiện đợt lỗi hoặc gián đoạn log';
       list.innerHTML =
-        '<div class="incidents-empty">Kết nối ổn định trong khoảng thời gian đã chọn.</div>';
+        '<div class="incidents-empty">Không có sự cố trong khoảng thời gian đã chọn.</div>';
       return;
     }
 
@@ -622,18 +1271,16 @@
       if (inc.kind === 'outage') {
         const durLabel = inc.count === 1 ? '1 sự kiện' : formatDuration(inc.durationMs);
         const tags = [];
-        if (inc.breakdown.general_failure > 0) {
-          tags.push(`<span class="inc-tag failure">${inc.breakdown.general_failure}× General failure</span>`);
-        }
-        if (inc.breakdown.timeout > 0) {
-          tags.push(`<span class="inc-tag timeout">${inc.breakdown.timeout}× Timed out</span>`);
-        }
-        if (inc.breakdown.unreachable > 0) {
-          tags.push(`<span class="inc-tag unreachable">${inc.breakdown.unreachable}× Unreachable</span>`);
+        for (const [type, count] of Object.entries(inc.breakdown)) {
+          if (count > 0) {
+            tags.push(
+              `<span class="inc-tag ${type === 'timeout' || type === 'warning' ? 'timeout' : type === 'unreachable' ? 'unreachable' : 'failure'}">${count}× ${escapeHtml(EVENT_LABELS[type] || type)}</span>`
+            );
+          }
         }
         btn.innerHTML = `
           <div class="incident-top">
-            <span class="incident-title">Đợt mất kết nối (#${inc.startLineNo}–#${inc.endLineNo})</span>
+            <span class="incident-title">Đợt lỗi (#${inc.startLineNo}–#${inc.endLineNo})</span>
             <span class="incident-dur">${escapeHtml(durLabel)}</span>
           </div>
           <div class="incident-meta">${formatClock(inc.startMs)} → ${formatClock(inc.endMs)}</div>
@@ -650,6 +1297,7 @@
       }
 
       btn.addEventListener('click', () => {
+        pushZoomHistory();
         const padMs = 10000;
         appState.selectedIncidentKey = incidentKey;
         appState.activePreset = null;
@@ -657,6 +1305,7 @@
         setTimeRange(inc.startMs - padMs, inc.endMs + padMs, true);
         updatePresetHighlight();
         applyFiltersAndRender();
+        switchTab('overview');
         const firstEntry = appState.timeSlice.find(
           (e) => e.timestampMs >= inc.startMs
         );
@@ -673,6 +1322,7 @@
     const filteredCount = appState.filteredEntries.length;
     const sliceCount = appState.timeSlice.length;
     els.matchCountBadge.textContent = `${formatNumber(filteredCount)} / ${formatNumber(sliceCount)} dòng`;
+    els.tabDetailCount.textContent = `(${formatNumber(filteredCount)})`;
     const canExport = filteredCount > 0;
     els.btnExportTxt.disabled = !canExport;
     els.btnExportCsv.disabled = !canExport;
@@ -683,7 +1333,11 @@
     const escaped = escapeHtml(text);
     const q = (query || '').trim();
     if (!q || q.startsWith('/')) return escaped;
-    const safePattern = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const positive = q
+      .split(/\s+/)
+      .find((term) => term && !term.startsWith('-') && !term.startsWith('#'));
+    if (!positive) return escaped;
+    const safePattern = positive.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     try {
       const re = new RegExp(`(${safePattern})`, 'gi');
       return escaped.replace(re, '<mark>$1</mark>');
@@ -715,24 +1369,19 @@
 
     for (let i = startIdx; i < endIdx; i += 1) {
       const e = entries[i];
-      const isErr = e.type !== 'reply' && e.type !== 'other';
+      const isErr = ERROR_TYPE_LIST.includes(e.type);
       const gapDur = appState.gapByLineKey.get(`${e.lineNo}:${e.timestampMs}`);
       const rowClasses = ['log-row'];
       if (isErr) rowClasses.push('row-error');
       if (gapDur) rowClasses.push('row-gap-after');
+      if (e.type === 'warning') rowClasses.push('row-warning');
       if (entryKey(e) === appState.selectedEntryKey) rowClasses.push('selected');
-
-      let latHtml = '<span style="color:var(--text-dim)">—</span>';
-      if (e.type === 'reply' && e.latencyMs !== null) {
-        const cls = e.latencyMs >= 80 ? 'slow' : e.latencyMs >= 25 ? 'medium' : 'fast';
-        const display = e.isSubMs ? '&lt;1 ms' : `${e.latencyMs} ms`;
-        const barW = Math.max(4, Math.min(46, Math.round((e.latencyMs / 60) * 46)));
-        latHtml = `<span class="lat-val ${cls}">${display}</span><span class="lat-bar ${cls}" style="width:${barW}px"></span>`;
-      }
+      const isBookmarked = appState.bookmarks.has(entryKey(e));
+      if (isBookmarked) rowClasses.push('bookmarked');
 
       const metaParts = [];
-      if (e.bytes !== null) metaParts.push(`${e.bytes}B`);
-      if (e.ttl !== null) metaParts.push(`TTL ${e.ttl}`);
+      if (e.level) metaParts.push(e.level.toUpperCase());
+      if (e.format) metaParts.push(FORMAT_LABELS[e.format] || e.format);
       const metaHtml = metaParts.length > 0 ? metaParts.join(' / ') : '—';
 
       const gapBadge = gapDur
@@ -741,17 +1390,22 @@
           )}</span>`
         : '';
 
+      const firstLine = (e.message || '').split('\n')[0];
+      const continuationBadge =
+        e.continuationCount > 0
+          ? ` <span class="gap-pill" title="Gồm ${e.continuationCount} dòng nối tiếp (stack trace)">+${e.continuationCount} dòng</span>`
+          : '';
+
       parts.push(`
         <div class="${rowClasses.join(' ')}" data-idx="${i}" title="Nhấn để chọn sự kiện và sao chép dòng log gốc">
-          <div class="col-line">#${e.lineNo}</div>
+          <div class="col-line">${isBookmarked ? '<span class="bookmark-star">★</span>' : ''}#${e.lineNo}</div>
           <div class="col-time"><span>${escapeHtml(e.rawTimestamp)}</span>${gapBadge}</div>
           <div class="col-event"><span class="ev-badge ${e.type}">${escapeHtml(
             EVENT_LABELS[e.type] || e.type
           )}</span></div>
-          <div class="col-host">${escapeHtml(e.host || '—')}</div>
-          <div class="col-latency">${latHtml}</div>
+          <div class="col-host">${escapeHtml(e.host || e.source || '—')}</div>
           <div class="col-meta">${escapeHtml(metaHtml)}</div>
-          <div class="col-raw">${highlightSearchText(e.message, searchQ)}</div>
+          <div class="col-raw">${highlightSearchText(firstLine, searchQ)}${continuationBadge}</div>
         </div>
       `);
     }
@@ -761,8 +1415,15 @@
 
   async function parseSingleFileStreaming(file, fileIndex, totalFiles) {
     const parser = createStreamParser({ fileName: file.name });
-    const decoder = new TextDecoder('utf-8');
     const size = file.size;
+    // Detect UTF-16LE/BE from the byte-order mark; default UTF-8.
+    let encoding = 'utf-8';
+    if (size >= 2) {
+      const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+      if (head[0] === 0xff && head[1] === 0xfe) encoding = 'utf-16le';
+      else if (head[0] === 0xfe && head[1] === 0xff) encoding = 'utf-16be';
+    }
+    const decoder = new TextDecoder(encoding);
     let offset = 0;
 
     while (offset < size) {
@@ -872,9 +1533,9 @@
     });
 
     els.btnLoadSample.addEventListener('click', () => {
-      const parsed = parseText(SAMPLE_LOG, { fileName: 'ping_test_router_sample.txt' });
-      loadDataset(parsed, ['ping_test_router_sample.txt'], false);
-      showToast('Đã nạp dữ liệu mẫu theo định dạng log router.');
+      const parsed = parseText(SAMPLE_LOG, { fileName: 'log_sample.txt' });
+      loadDataset(parsed, ['log_sample.txt'], false);
+      showToast('Đã nạp dữ liệu mẫu nhiều định dạng log.');
     });
 
     els.btnReloadFile.addEventListener('click', () => {
@@ -886,13 +1547,13 @@
     els.btnExportTxt.addEventListener('click', () => {
       if (appState.filteredEntries.length === 0) return;
       const content = exportToTxt(appState.filteredEntries);
-      triggerDownload(content, 'filtered_ping_log.txt', 'text/plain;charset=utf-8');
+      triggerDownload(content, 'filtered_log.txt', 'text/plain;charset=utf-8');
     });
 
     els.btnExportCsv.addEventListener('click', () => {
       if (appState.filteredEntries.length === 0) return;
       const content = exportToCsv(appState.filteredEntries);
-      triggerDownload(content, 'filtered_ping_log.csv', 'text/csv;charset=utf-8');
+      triggerDownload(content, 'filtered_log.csv', 'text/csv;charset=utf-8');
     });
 
     // Global Drag & Drop
@@ -927,22 +1588,44 @@
       }
     });
 
-    // Date & Time input updates
-    const onDateTimeChange = () => {
-      const ds = appState.dataset;
-      if (!ds) return;
-      const sMs = parseDateTimeInputs(els.startDate.value, els.startTime.value, false);
-      const eMs = parseDateTimeInputs(els.endDate.value, els.endTime.value, true);
-      if (sMs === null || eMs === null) return;
-      appState.activePreset = null;
-      appState.activeDay = null;
-      setTimeRange(sMs, eMs, false);
-      updatePresetHighlight();
-      applyFiltersAndRender();
-    };
-
-    [els.startDate, els.startTime, els.endDate, els.endTime].forEach((input) => {
-      input.addEventListener('change', onDateTimeChange);
+    // Date & Time inputs apply only on confirm: the "Áp dụng" button or
+    // Enter in any of the four inputs. Editing shows pending state and
+    // warns immediately if the selection exceeds the available data.
+    setupTimeSegments('start');
+    setupTimeSegments('end');
+    [
+      els.startDate,
+      els.startHour,
+      els.startMinute,
+      els.startSecond,
+      els.endDate,
+      els.endHour,
+      els.endMinute,
+      els.endSecond,
+    ].forEach((input) => {
+      input.addEventListener('input', updateRangePending);
+      input.addEventListener('change', updateRangePending);
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          applyRangeInputs();
+        }
+      });
+    });
+    els.btnApplyRange.addEventListener('click', applyRangeInputs);
+    els.btnCancelRange.addEventListener('click', () => closeTimePicker());
+    els.btnClampRange.addEventListener('click', clampRangeInputs);
+    els.btnSwapRange.addEventListener('click', swapRangeInputs);
+    els.btnTimeRange.addEventListener('click', toggleTimePicker);
+    els.recentRanges.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-start-ms]');
+      if (!btn) return;
+      applyRecentRange(Number(btn.dataset.startMs), Number(btn.dataset.endMs));
+    });
+    // Click outside the picker closes it and discards pending edits.
+    document.addEventListener('mousedown', (ev) => {
+      if (els.timeRangePopover.hidden) return;
+      if (!els.timePicker.contains(ev.target)) closeTimePicker();
     });
 
     // Time presets
@@ -969,32 +1652,27 @@
 
       updatePresetHighlight();
       applyFiltersAndRender();
+      closeTimePicker({ restore: false });
     });
 
     // Event type checkboxes & shortcuts
     els.eventTypeChips.addEventListener('change', applyFiltersAndRender);
     els.btnTypeAll.addEventListener('click', () => {
-      setSelectedEventTypes(['reply', 'general_failure', 'timeout', 'unreachable', 'other']);
+      setSelectedEventTypes(
+        (appState.dataset && appState.dataset.types) || TYPE_ORDER
+      );
       applyFiltersAndRender();
     });
     els.btnTypeErrors.addEventListener('click', () => {
-      setSelectedEventTypes(['general_failure', 'timeout', 'unreachable']);
+      setSelectedEventTypes(ERROR_TYPE_LIST);
       applyFiltersAndRender();
     });
-    els.btnTypeReply.addEventListener('click', () => {
-      setSelectedEventTypes(['reply']);
+    els.btnTypeWarning.addEventListener('click', () => {
+      setSelectedEventTypes(['warning']);
       applyFiltersAndRender();
     });
 
-    // Latency, Host, Transitions, Reset
-    let inputTimer = null;
-    const debouncedApply = () => {
-      clearTimeout(inputTimer);
-      inputTimer = setTimeout(applyFiltersAndRender, 120);
-    };
-
-    els.minLatency.addEventListener('input', debouncedApply);
-    els.maxLatency.addEventListener('input', debouncedApply);
+    // Source, transitions, bookmarks, reset.
     // Search applies only on confirm: the "Tìm" button or Enter.
     els.searchInput.addEventListener('input', updateSearchPending);
     els.searchInput.addEventListener('keydown', (ev) => {
@@ -1005,14 +1683,41 @@
     });
     els.btnSearch.addEventListener('click', applySearch);
     els.btnClearSelection.addEventListener('click', clearSelection);
+    els.btnGoDetail.addEventListener('click', () => {
+      switchTab('detail');
+      const idx = appState.filteredEntries.findIndex(
+        (e) => entryKey(e) === appState.selectedEntryKey
+      );
+      if (idx >= 0) {
+        const viewportHeight = els.logViewport.clientHeight || 460;
+        els.logViewport.scrollTop = Math.max(
+          0,
+          idx * ROW_HEIGHT - Math.floor(viewportHeight / 2)
+        );
+        renderVirtualRows();
+      }
+    });
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    document.querySelectorAll('[data-back]').forEach((btn) => {
+      btn.addEventListener('click', goBackTab);
+    });
     els.hostFilter.addEventListener('change', applyFiltersAndRender);
     els.onlyTransitions.addEventListener('change', applyFiltersAndRender);
+    els.onlyBookmarks.addEventListener('change', applyFiltersAndRender);
+    els.btnBookmark.addEventListener('click', toggleBookmarkSelected);
+    els.btnFindNext.addEventListener('click', () => jumpToMatch(1));
+    els.btnFindPrev.addEventListener('click', () => jumpToMatch(-1));
     els.btnResetFilters.addEventListener('click', resetAllFilters);
+
+    els.btnZoomOut.addEventListener('click', () => zoomOut());
 
     els.btnResetZoom.addEventListener('click', () => {
       if (!appState.dataset) return;
       appState.activePreset = 'all';
       appState.activeDay = null;
+      appState.zoomHistory = [];
       setTimeRange(appState.dataset.minTimestampMs, appState.dataset.maxTimestampMs, true);
       updatePresetHighlight();
       applyFiltersAndRender();
@@ -1064,6 +1769,31 @@
 
     // Keyboard shortcut '/' to focus search
     window.addEventListener('keydown', (ev) => {
+      const typing =
+        document.activeElement &&
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+      if (ev.altKey && ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        goBackTab();
+        return;
+      }
+      if (!typing && !els.workspace.hidden && ['1', '2', '3'].includes(ev.key)) {
+        switchTab(TAB_NAMES[Number(ev.key) - 1]);
+        return;
+      }
+      if (ev.key === 'F3' || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'g')) {
+        ev.preventDefault();
+        jumpToMatch(ev.shiftKey ? -1 : 1);
+        return;
+      }
+      if (!typing && !els.workspace.hidden && ev.key.toLowerCase() === 'b') {
+        toggleBookmarkSelected();
+        return;
+      }
+      if (ev.key === 'Escape' && !els.timeRangePopover.hidden) {
+        closeTimePicker();
+        return;
+      }
       if (ev.key === 'Escape' && appState.selectedEntryKey) {
         clearSelection();
         return;
